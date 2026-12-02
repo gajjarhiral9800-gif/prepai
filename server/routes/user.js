@@ -314,15 +314,4 @@ router.get('/resources/:id/download', async (req, res) => {
   }
 });
 
-// GET /api/user/subjects (Student Subjects directory)
-router.get('/subjects', async (req, res) => {
-  try {
-    const subjects = await db.getSubjects();
-    res.json({ subjects });
-  } catch (err) {
-    console.error('Fetch student subjects error:', err);
-    res.status(500).json({ error: 'Failed to fetch subjects' });
-  }
-});
-
 export default router;

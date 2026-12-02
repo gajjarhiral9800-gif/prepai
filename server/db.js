@@ -5,7 +5,6 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { User } from './models/User.js';
 import { Session } from './models/Session.js';
-import { Subject } from './models/Subject.js';
 import { Resource } from './models/Resource.js';
 import { QuestionCategory } from './models/QuestionCategory.js';
 import { computeUpdatedStreak, toDateKey } from './utils/streak.js';
@@ -398,39 +397,6 @@ export const db = {
     const data = readJsonDb();
     data.users = data.users.filter(u => u.id !== id);
     data.sessions = data.sessions.filter(s => s.userId !== id);
-    writeJsonDb(data);
-    return true;
-  },
-
-  // Subjects
-  getSubjects: async () => {
-    if (isMongoConnected) {
-      try {
-        const subs = await Subject.find().lean();
-        return subs.map(s => ({ ...s, id: s._id.toString() }));
-      } catch (e) {}
-    }
-    return readJsonDb().subjects;
-  },
-  createSubject: async (obj) => {
-    if (isMongoConnected) {
-      try {
-        const sub = await Subject.create(obj);
-        return { ...sub.toObject(), id: sub._id.toString() };
-      } catch (e) {}
-    }
-    const data = readJsonDb();
-    const newSub = { id: 'subj_' + Date.now(), ...obj };
-    data.subjects.push(newSub);
-    writeJsonDb(data);
-    return newSub;
-  },
-  deleteSubject: async (id) => {
-    if (isMongoConnected) {
-      try { await Subject.findByIdAndDelete(id); return true; } catch (e) {}
-    }
-    const data = readJsonDb();
-    data.subjects = data.subjects.filter(s => s.id !== id);
     writeJsonDb(data);
     return true;
   },

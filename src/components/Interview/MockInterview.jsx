@@ -29,7 +29,6 @@ function MockInterview() {
   const [isCustomRole, setIsCustomRole] = useState(false);
   const [customRole, setCustomRole] = useState('');
   const [sessionRole, setSessionRole] = useState('Frontend Developer');
-  const [adminSubjects, setAdminSubjects] = useState([]);
   const [level, setLevel] = useState('Mid-Level');
   const [type, setType] = useState('Technical Core');
   
@@ -85,17 +84,6 @@ function MockInterview() {
     }
     return '';
   };
-
-  // Load platform subjects created by Admin
-  useEffect(() => {
-    apiFetch('/api/user/subjects')
-      .then(res => {
-        if (res && Array.isArray(res.subjects)) {
-          setAdminSubjects(res.subjects);
-        }
-      })
-      .catch(err => console.warn('Could not load subjects for interview:', err));
-  }, []);
 
   const currentAnswer = answers[currentIdx] || '';
 
@@ -404,15 +392,6 @@ function MockInterview() {
                     <option value="DevOps & Cloud Engineer">☁️ DevOps & Cloud Engineer</option>
                     <option value="System Design Architect">🏗️ System Design Architect</option>
                   </optgroup>
-                  {adminSubjects.length > 0 && (
-                    <optgroup label="Platform Subjects (Added by Admin)">
-                      {adminSubjects.map((s) => (
-                        <option key={s.id || s._id} value={s.name}>
-                          📚 {s.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )}
                   <option value="__custom__">✍️ + Type custom role or topic manually...</option>
                 </select>
               )}

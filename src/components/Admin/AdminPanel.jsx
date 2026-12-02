@@ -40,13 +40,6 @@ function AdminPanel() {
   const [selectedStudentId, setSelectedStudentId] = useState(null);
   const [showProgressModal, setShowProgressModal] = useState(false);
 
-  // Subjects state
-  const [subjects, setSubjects] = useState([]);
-  const [newSubjName, setNewSubjName] = useState('');
-  const [newSubjCat, setNewSubjCat] = useState('Engineering');
-  const [newSubjDesc, setNewSubjDesc] = useState('');
-  const [newSubjTopics, setNewSubjTopics] = useState('');
-
   // Resources state
   const [resources, setResources] = useState([]);
   const [resTitle, setResTitle] = useState('');
@@ -80,16 +73,9 @@ function AdminPanel() {
       } else if (activeTab === 'users') {
         const res = await apiFetch('/api/admin/users');
         setUsers(res.users || []);
-      } else if (activeTab === 'subjects') {
-        const res = await apiFetch('/api/admin/subjects');
-        setSubjects(res.subjects || []);
       } else if (activeTab === 'resources') {
-        const [resRes, resSub] = await Promise.all([
-          apiFetch('/api/admin/resources'),
-          apiFetch('/api/admin/subjects')
-        ]);
+        const resRes = await apiFetch('/api/admin/resources');
         setResources(resRes.resources || []);
-        setSubjects(resSub.subjects || []);
       } else if (activeTab === 'categories') {
         const res = await apiFetch('/api/admin/categories');
         setCategories(res.categories || []);
@@ -111,39 +97,6 @@ function AdminPanel() {
     } catch (err) {
       setMsg({ type: 'error', text: err.message || 'Failed to delete user' });
     }
-  };
-
-  // Add Subject
-  const handleCreateSubject = async (e) => {
-    e.preventDefault();
-    if (!newSubjName.trim()) return;
-    try {
-      const res = await apiFetch('/api/admin/subjects', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: newSubjName,
-          category: newSubjCat,
-          description: newSubjDesc,
-          topics: newSubjTopics
-        })
-      });
-      setSubjects(prev => [...prev, res.subject]);
-      setNewSubjName('');
-      setNewSubjDesc('');
-      setNewSubjTopics('');
-      setMsg({ type: 'success', text: `Subject "${res.subject?.name}" created successfully.` });
-    } catch (err) {
-      setMsg({ type: 'error', text: err.message || 'Failed to create subject' });
-    }
-  };
-
-  const handleDeleteSubject = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this subject?')) return;
-    try {
-      await apiFetch(`/api/admin/subjects/${id}`, { method: 'DELETE' });
-      setSubjects(prev => prev.filter(s => s.id !== id));
-      setMsg({ type: 'success', text: 'Subject deleted successfully.' });
-    } catch (err) { alert(err.message); }
   };
 
   // Upload Resource
@@ -249,7 +202,7 @@ function AdminPanel() {
         <h1>PrepAI Administration & Control Center</h1>
         <p>
           Oversee platform health, inspect student directory, upload verified study guides directly into the Student Study Hub, 
-          and configure interview subjects and technical question categories.
+          and configure technical question categories.
         </p>
 
         <div className="admin-stats-strip">
@@ -287,14 +240,6 @@ function AdminPanel() {
         >
           <Users size={16} /> Manage Users
           <span className="admin-tab-count">{users.length}</span>
-        </button>
-
-        <button
-          className={`admin-nav-item ${activeTab === 'subjects' ? 'active' : ''}`}
-          onClick={() => setActiveTab('subjects')}
-        >
-          <BookOpen size={16} /> Manage Subjects
-          <span className="admin-tab-count">{subjects.length}</span>
         </button>
 
         <button
@@ -517,104 +462,7 @@ function AdminPanel() {
         </div>
       )}
 
-      {/* TAB 3: MANAGE SUBJECTS & TOPICS */}
-      {activeTab === 'subjects' && (
-        <div className="admin-two-col-grid">
-          {/* Form Card */}
-          <div className="admin-card">
-            <h2>Add Career Domain Subject</h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
-              Configure domain subjects for student practice quizzes and Study Hub categorization.
-            </p>
-
-            <form onSubmit={handleCreateSubject}>
-              <div className="input-group">
-                <label>Subject Domain Name *</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Cloud Architecture & DevOps"
-                  value={newSubjName}
-                  onChange={(e) => setNewSubjName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="input-group" style={{ marginTop: '1rem' }}>
-                <label>Industry Category</label>
-                <select value={newSubjCat} onChange={(e) => setNewSubjCat(e.target.value)}>
-                  <option value="Engineering">💻 Software & Engineering</option>
-                  <option value="Data & AI">📊 Data Science & AI</option>
-                  <option value="Design & Media">🎨 Design & Media</option>
-                  <option value="Cloud & Systems">☁️ Cloud & Infrastructure</option>
-                  <option value="Product & Business">💼 Product & Business</option>
-                </select>
-              </div>
-
-              <div className="input-group" style={{ marginTop: '1rem' }}>
-                <label>Key Interview Topics (comma separated)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Docker, Kubernetes, CI/CD Pipelines, AWS Lambda"
-                  value={newSubjTopics}
-                  onChange={(e) => setNewSubjTopics(e.target.value)}
-                />
-              </div>
-
-              <button 
-                type="submit" 
-                className="btn-primary" 
-                style={{ width: '100%', marginTop: '1.5rem', justifyContent: 'center' }}
-              >
-                <Plus size={16} /> Save Subject Domain
-              </button>
-            </form>
-          </div>
-
-          {/* List Card */}
-          <div className="admin-card">
-            <div className="admin-card-header">
-              <div>
-                <h2>Configured Subjects ({subjects.length})</h2>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Live domains available across PrepAI platform modules.
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {subjects.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
-                  <BookOpen size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />
-                  <p>No custom subjects created yet. Add your first subject using the form.</p>
-                </div>
-              ) : (
-                subjects.map(s => (
-                  <div key={s.id || s._id} className="admin-item-card">
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="admin-item-title">{s.name}</div>
-                      <div className="admin-item-meta">
-                        <span className="badge-pill" style={{ fontSize: '0.72rem', padding: '0.15rem 0.5rem', marginRight: '0.5rem' }}>
-                          {s.category || 'Engineering'}
-                        </span>
-                        Topics: {Array.isArray(s.topics) ? s.topics.join(', ') : s.topics || 'All Core Fundamentals'}
-                      </div>
-                    </div>
-                    <button 
-                      className="btn-action-delete" 
-                      onClick={() => handleDeleteSubject(s.id || s._id)}
-                      title="Delete Subject"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: UPLOAD RESOURCES (STUDY HUB PDFS) */}
+      {/* TAB 3: UPLOAD RESOURCES (STUDY HUB PDFS) */}
       {activeTab === 'resources' && (
         <div className="admin-two-col-grid">
           {/* Upload Form Card */}
@@ -651,9 +499,6 @@ function AdminPanel() {
                   <option value="DevOps & Cloud">☁️ DevOps & Cloud</option>
                   <option value="Mobile Development">📱 Mobile App Development</option>
                   <option value="General">🌐 General Technical Preparation</option>
-                  {subjects.map(s => (
-                    <option key={s.id || s._id} value={s.name}>📚 {s.name}</option>
-                  ))}
                   <option value="__custom__">➕ + Custom Domain Subject...</option>
                 </select>
               </div>

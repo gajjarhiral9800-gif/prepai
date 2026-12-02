@@ -21,7 +21,6 @@ import {
 function StudyHub() {
   const { apiFetch } = useAuth();
   const [resources, setResources] = useState([]);
-  const [subjects, setSubjects] = useState([]);
   const [selectedSubject, setSelectedSubject] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('newest');
@@ -70,12 +69,8 @@ function StudyHub() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [resData, subData] = await Promise.all([
-        apiFetch('/api/user/resources'),
-        apiFetch('/api/user/subjects')
-      ]);
+      const resData = await apiFetch('/api/user/resources');
       setResources(resData.resources || []);
-      setSubjects(subData.subjects || []);
     } catch (err) {
       console.error('Failed to load study hub data:', err);
     } finally {
@@ -129,7 +124,6 @@ function StudyHub() {
   // Dynamically assemble unique subject list for pills
   const availableDomains = ['All', ...new Set([
     ...resources.map(r => r.subject).filter(Boolean),
-    ...subjects.map(s => s.name).filter(Boolean),
     'Frontend Development',
     'Backend Development',
     'Data Science',

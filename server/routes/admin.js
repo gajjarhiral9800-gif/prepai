@@ -179,44 +179,7 @@ router.get('/users/:id/progress', async (req, res) => {
   }
 });
 
-// 3. Subject & Topic Management
-router.get('/subjects', async (req, res) => {
-  try {
-    const subjects = await db.getSubjects();
-    res.json({ subjects });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch subjects' });
-  }
-});
-
-router.post('/subjects', async (req, res) => {
-  try {
-    const { name, category, description, topics } = req.body;
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Subject name is required' });
-    }
-    const created = await db.createSubject({
-      name: name.trim(),
-      category: category || 'General',
-      description: description || '',
-      topics: Array.isArray(topics) ? topics : (topics || '').split(',').map(t => t.trim()).filter(Boolean)
-    });
-    res.status(201).json({ message: 'Subject created successfully', subject: created });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to create subject' });
-  }
-});
-
-router.delete('/subjects/:id', async (req, res) => {
-  try {
-    await db.deleteSubject(req.params.id);
-    res.json({ message: 'Subject deleted' });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to delete subject' });
-  }
-});
-
-// 4. Resource Upload & Management
+// 3. Resource Upload & Management
 router.get('/resources', async (req, res) => {
   try {
     const resources = await db.getResources();
