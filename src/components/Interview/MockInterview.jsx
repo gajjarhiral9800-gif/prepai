@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { 
   MessageSquare, 
@@ -26,8 +26,16 @@ function MockInterview() {
 
   // Setup state
   const [role, setRole] = useState('Frontend Developer');
+  const [isCustomRole, setIsCustomRole] = useState(false);
+  const [customRole, setCustomRole] = useState('');
+  const [sessionRole, setSessionRole] = useState('Frontend Developer');
+  const [adminSubjects, setAdminSubjects] = useState([]);
   const [level, setLevel] = useState('Mid-Level');
-  const [type, setType] = useState('Technical');
+  const [type, setType] = useState('Technical Core');
+  
+  // Validation state
+  const [roleError, setRoleError] = useState('');
+  const [answerError, setAnswerError] = useState('');
   
   // Session state
   const [questions, setQuestions] = useState([]);
@@ -42,9 +50,57 @@ function MockInterview() {
   const [recognitionInstance, setRecognitionInstance] = useState(null);
   const [copiedIdx, setCopiedIdx] = useState(null);
 
+  // JavaScript Validation Helpers
+  const validateCustomRole = (value) => {
+    if (!value || typeof value !== 'string' || !value.trim()) {
+      return 'Please enter the role or domain you are preparing for.';
+    }
+    const trimmed = value.trim();
+    if (trimmed.length < 3) {
+      return 'Role name must be at least 3 characters long.';
+    }
+    if (trimmed.length > 80) {
+      return 'Role name cannot exceed 80 characters.';
+    }
+    if (!/[a-zA-Z]/.test(trimmed)) {
+      return 'Role name must contain alphabetic letters (e.g. Flutter Developer, Data Analyst).';
+    }
+    if (/[<>{}]/g.test(trimmed)) {
+      return 'Special characters like < > { } are not allowed.';
+    }
+    return '';
+  };
+
+  const validateCandidateAnswer = (text) => {
+    if (!text || typeof text !== 'string' || !text.trim()) {
+      return 'Please type or speak your answer before submitting for AI evaluation.';
+    }
+    const trimmed = text.trim();
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    if (words.length < 3) {
+      return 'Your answer is too brief (at least 3-4 words required) for a meaningful AI evaluation.';
+    }
+    if (trimmed.length > 5000) {
+      return 'Your answer exceeds 5,000 characters. Please condense your response.';
+    }
+    return '';
+  };
+
+  // Load platform subjects created by Admin
+  useEffect(() => {
+    apiFetch('/api/user/subjects')
+      .then(res => {
+        if (res && Array.isArray(res.subjects)) {
+          setAdminSubjects(res.subjects);
+        }
+      })
+      .catch(err => console.warn('Could not load subjects for interview:', err));
+  }, []);
+
   const currentAnswer = answers[currentIdx] || '';
 
   const handleUpdateCurrentAnswer = (newText) => {
+    if (answerError) setAnswerError('');
     setAnswers(prev => ({
       ...prev,
       [currentIdx]: newText
@@ -71,6 +127,7 @@ function MockInterview() {
 
     rec.onstart = () => {
       setIsListening(true);
+      if (answerError) setAnswerError('');
     };
 
     rec.onresult = (event) => {
@@ -81,6 +138,7 @@ function MockInterview() {
         }
       }
       if (currentTranscript) {
+        if (answerError) setAnswerError('');
         setAnswers(prev => {
           const prevAnswer = prev[currentIdx] || '';
           const updated = prevAnswer ? `${prevAnswer.trim()} ${currentTranscript.trim()}` : currentTranscript.trim();
@@ -108,16 +166,33 @@ function MockInterview() {
   };
 
   const startSession = async () => {
+    setRoleError('');
+    let targetRole = role;
+
+    if (isCustomRole) {
+      const err = validateCustomRole(customRole);
+      if (err) {
+        setRoleError(err);
+        return;
+      }
+      targetRole = customRole.trim();
+    } else if (!targetRole || !targetRole.trim()) {
+      setRoleError('Please select a valid target role from the dropdown.');
+      return;
+    }
+
+    setSessionRole(targetRole);
     setLoadingQuestions(true);
     setEvaluations({});
     setAnswers({});
     setCurrentIdx(0);
     setSaved(false);
+    setAnswerError('');
 
     try {
       const data = await apiFetch('/api/ai/interview/generate-questions', {
         method: 'POST',
-        body: JSON.stringify({ role, level, type })
+        body: JSON.stringify({ role: targetRole, level, type })
       });
       setQuestions(data.questions || []);
       setSessionStarted(true);
@@ -141,11 +216,13 @@ function MockInterview() {
 
   const handleEvaluateAnswer = async () => {
     const ans = (answers[currentIdx] || '').trim();
-    if (!ans) {
-      alert('Please enter your response before submitting for AI evaluation.');
+    const err = validateCandidateAnswer(ans);
+    if (err) {
+      setAnswerError(err);
       return;
     }
 
+    setAnswerError('');
     setLoadingEval(true);
     try {
       const data = await apiFetch('/api/ai/interview/evaluate', {
@@ -153,7 +230,7 @@ function MockInterview() {
         body: JSON.stringify({
           question: currentQ.question,
           answer: ans,
-          role
+          role: sessionRole
         })
       });
 
@@ -173,13 +250,13 @@ function MockInterview() {
         method: 'POST',
         body: JSON.stringify({
           type: 'interview',
-          title: `${role} (${level}) - ${type} Mock`,
+          title: `${sessionRole} (${level}) - ${type} Mock`,
           score: avgScore,
-          data: { questions, evaluations: updatedEvaluations, answers }
+          data: { questions, evaluations: updatedEvaluations, answers, role: sessionRole }
         })
       }).then(() => setSaved(true)).catch(err => console.error('Interview auto-save error:', err));
     } catch (err) {
-      alert('Failed to evaluate answer: ' + err.message);
+      setAnswerError(err.message || 'Failed to evaluate answer. Please try again.');
     } finally {
       setLoadingEval(false);
     }
@@ -210,9 +287,9 @@ function MockInterview() {
         method: 'POST',
         body: JSON.stringify({
           type: 'interview',
-          title: `${role} (${level}) - ${type} Mock`,
+          title: `${sessionRole} (${level}) - ${type} Mock`,
           score: avgScore,
-          data: { questions, evaluations, answers }
+          data: { questions, evaluations, answers, role: sessionRole }
         })
       });
       setSaved(true);
@@ -249,17 +326,96 @@ function MockInterview() {
           <h2>Configure Session</h2>
           <div className="form-grid">
             <div className="input-group">
-              <label>Target Role</label>
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
-                <option value="Graphic Designer">🎨 Graphic Designer</option>
-                <option value="UI/UX Designer">✨ UI/UX Designer</option>
-                <option value="Frontend Developer">💻 Frontend Developer</option>
-                <option value="Backend Developer">⚙️ Backend Developer</option>
-                <option value="Full Stack Developer">🌐 Full Stack Developer</option>
-                <option value="Data Scientist">📊 Data Scientist</option>
-                <option value="System Design Architect">🏗️ System Design Architect</option>
-                <option value="DevOps & Cloud Engineer">☁️ DevOps & Cloud Engineer</option>
-              </select>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem', flexWrap: 'wrap', gap: '0.3rem' }}>
+                <label style={{ margin: 0 }}>Target Role / Domain</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomRole(!isCustomRole);
+                    setRoleError('');
+                  }}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#818cf8',
+                    cursor: 'pointer',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                    textDecoration: 'underline',
+                    padding: 0
+                  }}
+                >
+                  {isCustomRole ? '← Choose from list' : '✍️ Type manually'}
+                </button>
+              </div>
+
+              {isCustomRole ? (
+                <div>
+                  <input
+                    type="text"
+                    value={customRole}
+                    onChange={(e) => {
+                      setCustomRole(e.target.value);
+                      if (roleError) setRoleError('');
+                    }}
+                    placeholder="e.g. Flutter Developer, Python Django, Cybersecurity..."
+                    autoFocus
+                    style={{
+                      borderColor: roleError ? '#ef4444' : undefined,
+                      boxShadow: roleError ? '0 0 0 1px #ef4444' : undefined
+                    }}
+                  />
+                  {roleError ? (
+                    <div style={{ 
+                      color: '#ef4444', 
+                      fontSize: '0.8rem', 
+                      marginTop: '0.4rem', 
+                      display: 'flex', 
+                      alignItems: 'center', 
+                      gap: '0.35rem',
+                      fontWeight: 500
+                    }}>
+                      <AlertTriangle size={14} /> {roleError}
+                    </div>
+                  ) : (
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem', display: 'block' }}>
+                      💡 Type whatever role or technology you are preparing for. AI will generate custom questions for it!
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <select 
+                  value={role} 
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setIsCustomRole(true);
+                    } else {
+                      setRole(e.target.value);
+                    }
+                  }}
+                >
+                  <optgroup label="Popular Technical Roles">
+                    <option value="Frontend Developer">💻 Frontend Developer</option>
+                    <option value="Backend Developer">⚙️ Backend Developer</option>
+                    <option value="Full Stack Developer">🌐 Full Stack Developer</option>
+                    <option value="Data Scientist">📊 Data Scientist</option>
+                    <option value="UI/UX Designer">🎯 UI/UX Designer</option>
+                    <option value="Graphic Designer">🎨 Graphic Designer</option>
+                    <option value="DevOps & Cloud Engineer">☁️ DevOps & Cloud Engineer</option>
+                    <option value="System Design Architect">🏗️ System Design Architect</option>
+                  </optgroup>
+                  {adminSubjects.length > 0 && (
+                    <optgroup label="Platform Subjects (Added by Admin)">
+                      {adminSubjects.map((s) => (
+                        <option key={s.id || s._id} value={s.name}>
+                          📚 {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <option value="__custom__">✍️ + Type custom role or topic manually...</option>
+                </select>
+              )}
             </div>
 
             <div className="input-group">
@@ -299,13 +455,53 @@ function MockInterview() {
       ) : (
         /* Active Interview Simulator */
         <div className="interview-stage">
+          {/* Active Target Role Badge Header */}
+          <div style={{ 
+            display: 'flex', 
+            justifyContent: 'space-between', 
+            alignItems: 'center', 
+            flexWrap: 'wrap', 
+            gap: '0.75rem', 
+            padding: '0.75rem 1.25rem', 
+            background: 'var(--bg-card)', 
+            border: '1px solid var(--border-color)', 
+            borderRadius: '12px' 
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+              <span style={{ 
+                background: 'rgba(99, 102, 241, 0.15)', 
+                color: '#818cf8', 
+                border: '1px solid rgba(99, 102, 241, 0.3)',
+                padding: '0.3rem 0.75rem', 
+                borderRadius: '20px', 
+                fontSize: '0.85rem', 
+                fontWeight: 700 
+              }}>
+                🎯 Preparing: {sessionRole}
+              </span>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                {level} • {type}
+              </span>
+            </div>
+            <button 
+              className="btn-secondary" 
+              onClick={() => setSessionStarted(false)} 
+              style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem' }}
+            >
+              <RefreshCw size={14} /> Change Role / Restart
+            </button>
+          </div>
+
           <div className="interview-nav">
             <div className="question-pills">
               {questions.map((q, idx) => (
                 <button
                   key={q.id || idx}
                   className={`pill ${idx === currentIdx ? 'active' : ''} ${evaluations[idx] ? 'completed' : ''}`}
-                  onClick={() => setCurrentIdx(idx)}
+                  onClick={() => {
+                    setCurrentIdx(idx);
+                    setAnswerError('');
+                  }}
                 >
                   Q{idx + 1} {evaluations[idx] ? '✓' : ''}
                 </button>
@@ -375,8 +571,29 @@ function MockInterview() {
                   value={currentAnswer}
                   onChange={(e) => handleUpdateCurrentAnswer(e.target.value)}
                   disabled={loadingEval}
-                  style={{ borderColor: isListening ? '#ef4444' : undefined }}
+                  style={{ 
+                    borderColor: answerError ? '#ef4444' : (isListening ? '#ef4444' : undefined),
+                    boxShadow: answerError ? '0 0 0 1px #ef4444' : undefined
+                  }}
                 />
+
+                {answerError && (
+                  <div style={{ 
+                    color: '#ef4444', 
+                    fontSize: '0.82rem', 
+                    marginTop: '0.45rem', 
+                    display: 'flex', 
+                    alignItems: 'center', 
+                    gap: '0.4rem',
+                    fontWeight: 500,
+                    background: 'rgba(239, 68, 68, 0.1)',
+                    border: '1px solid rgba(239, 68, 68, 0.25)',
+                    padding: '0.5rem 0.8rem',
+                    borderRadius: '8px'
+                  }}>
+                    <AlertTriangle size={15} /> {answerError}
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                   <span style={{ fontSize: '0.82rem', color: wordCount < 20 ? 'var(--text-dim)' : 'var(--text-muted)' }}>

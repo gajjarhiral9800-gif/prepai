@@ -196,17 +196,6 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   };
 
-  // Update API key
-  const updateApiKey = async (apiKey) => {
-    const data = await apiFetch('/api/auth/api-key', {
-      method: 'PUT',
-      body: JSON.stringify({ apiKey }),
-    });
-
-    setUser(data.user);
-    return data;
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -220,7 +209,6 @@ export const AuthProvider = ({ children }) => {
         forgotPassword,
         resetPassword,
         logout,
-        updateApiKey,
         apiFetch,
         API_URL,
       }}

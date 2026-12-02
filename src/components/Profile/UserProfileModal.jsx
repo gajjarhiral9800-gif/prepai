@@ -40,7 +40,7 @@ function UserProfileModal({ isOpen, onClose }) {
     totalStarStories: 0,
     avgInterviewScore: 0,
     avgQuizScore: 0,
-    practiceStreakDays: 1
+    practiceStreakDays: 0
   };
 
   const sessions = data?.recentSessions || [];

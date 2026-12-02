@@ -15,9 +15,9 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
 });
 
-// Helper function to call Gemini API if key is available, else fallback
-async function callGeminiApi(prompt, userApiKey) {
-  const apiKey = process.env.GEMINI_API_KEY || userApiKey;
+// Helper function to call Gemini API if server key is available, else fallback
+async function callGeminiApi(prompt) {
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return null; // Return null to trigger fallback
   }
@@ -504,7 +504,7 @@ function extractExistingProjectsFromResume(resumeText, roleBenchmark) {
 }
 
 // Dynamic ATS Analysis
-async function performATSAnalysis(resumeText, jobDescription, userApiKey) {
+async function performATSAnalysis(resumeText, jobDescription) {
   const jdText = jobDescription || 'Professional role position with core industry skills and project requirements.';
   const roleBenchmark = detectRoleBenchmark(jdText);
   const targetTitle = roleBenchmark.title;
@@ -576,7 +576,7 @@ Return ONLY a JSON object with this exact schema:
   ]
 }`;
 
-  const aiText = await callGeminiApi(prompt, userApiKey);
+  const aiText = await callGeminiApi(prompt);
   const parsed = cleanAndParseJSON(aiText);
 
   if (parsed && typeof parsed.atsScore === 'number') {
@@ -707,7 +707,7 @@ router.post('/resume/analyze', async (req, res) => {
       return res.status(400).json({ error: 'Resume text is required' });
     }
 
-    const analysis = await performATSAnalysis(resumeText, jobDescription, req.user.apiKey);
+    const analysis = await performATSAnalysis(resumeText, jobDescription);
     return res.json({ analysis });
   } catch (err) {
     console.error('Analyze resume error:', err);
@@ -774,7 +774,7 @@ router.post('/resume/upload-analyze', upload.single('resumeFile'), async (req, r
       });
     }
 
-    const analysis = await performATSAnalysis(extractedText, jobDescription, req.user.apiKey);
+    const analysis = await performATSAnalysis(extractedText, jobDescription);
     return res.json({ analysis, extractedText });
   } catch (err) {
     console.error('Multer file upload analyze error:', err);
@@ -785,7 +785,21 @@ router.post('/resume/upload-analyze', upload.single('resumeFile'), async (req, r
 // 1. POST /api/ai/interview/generate-questions
 router.post('/interview/generate-questions', async (req, res) => {
   try {
-    const { role = 'Frontend Developer', level = 'Mid-Level', type = 'Technical' } = req.body;
+    let { role = 'Frontend Developer', level = 'Mid-Level', type = 'Technical Core' } = req.body;
+
+    // JavaScript Validation for Role
+    if (!role || typeof role !== 'string' || !role.trim()) {
+      return res.status(400).json({ error: 'Target role or domain is required' });
+    }
+    const cleanRole = role.trim().replace(/<[^>]*>/g, '').slice(0, 100);
+    if (cleanRole.length < 2) {
+      return res.status(400).json({ error: 'Target role must be at least 2 characters long' });
+    }
+    if (!/[a-zA-Z]/.test(cleanRole)) {
+      return res.status(400).json({ error: 'Target role must contain letters (e.g., Python Developer, Data Analyst)' });
+    }
+    role = cleanRole;
+
     const sessionSeed = `seed_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
     
     const prompt = `You are a senior technical interviewer. Generate 4 COMPLETELY UNIQUE, structured interview questions for a ${level} ${role} focusing on ${type} topics.
@@ -805,7 +819,7 @@ router.post('/interview/generate-questions', async (req, res) => {
       }
     ]`;
 
-    const aiText = await callGeminiApi(prompt, req.user.apiKey);
+    const aiText = await callGeminiApi(prompt);
     const parsed = cleanAndParseJSON(aiText);
 
     if (parsed && Array.isArray(parsed) && parsed.length > 0) {
@@ -846,7 +860,42 @@ router.post('/interview/generate-questions', async (req, res) => {
       ]
     };
 
-    const questionsList = fallbackBank[role] || fallbackBank['Frontend Developer'];
+    let questionsList = fallbackBank[role];
+    if (!questionsList) {
+      const matchKey = Object.keys(fallbackBank).find(k => 
+        role.toLowerCase().includes(k.toLowerCase()) || k.toLowerCase().includes(role.toLowerCase())
+      );
+      if (matchKey) {
+        questionsList = fallbackBank[matchKey];
+      } else {
+        questionsList = [
+          {
+            id: 1,
+            question: `Can you walk me through your core technical background, key tools, and hands-on project experience in ${role}?`,
+            category: `${role} Fundamentals`,
+            hint: `Highlight your foundational knowledge, key technologies, and real-world projects relevant to ${role}`
+          },
+          {
+            id: 2,
+            question: `What is the most complex problem or requirement you have tackled related to ${role}, and how did you resolve it?`,
+            category: 'Problem Solving & Architecture',
+            hint: 'Use the STAR method: describe the Situation, Task, your specific Action, and the measurable Result'
+          },
+          {
+            id: 3,
+            question: `How do you ensure high quality, reliability, and performance in your day-to-day work as a ${role}?`,
+            category: 'Best Practices & Quality',
+            hint: 'Discuss testing, code or design reviews, optimization strategies, and documentation'
+          },
+          {
+            id: 4,
+            question: `How do you stay updated with emerging trends and best practices in ${role}, and how do you apply them?`,
+            category: 'Continuous Learning & Growth',
+            hint: 'Mention industry publications, open source, recent tools, and continuous skill improvement'
+          }
+        ];
+      }
+    }
     res.json({ questions: shuffleArray(questionsList), source: 'smart-fallback' });
   } catch (err) {
     console.error('Generate questions error:', err);
@@ -988,11 +1037,25 @@ function generateInterviewEvaluationFallback(question, answer, role = 'Software 
 // 2. POST /api/ai/interview/evaluate
 router.post('/interview/evaluate', async (req, res) => {
   try {
-    const { question, answer, role = 'Software Engineer' } = req.body;
+    let { question, answer, role = 'Software Engineer' } = req.body;
     
-    if (!answer || !answer.trim()) {
-      return res.status(400).json({ error: 'Answer is required for evaluation' });
+    // JavaScript Validation for Answer & Question
+    if (!answer || typeof answer !== 'string' || !answer.trim()) {
+      return res.status(400).json({ error: 'Please enter your response before submitting for evaluation.' });
     }
+
+    const trimmedAnswer = answer.trim();
+    const words = trimmedAnswer.split(/\s+/).filter(Boolean);
+    if (words.length < 3) {
+      return res.status(400).json({ error: 'Your answer is too short (minimum 3-4 words required) for meaningful AI evaluation.' });
+    }
+
+    if (trimmedAnswer.length > 5000) {
+      return res.status(400).json({ error: 'Answer exceeds the 5,000 character limit. Please shorten your response.' });
+    }
+
+    answer = trimmedAnswer;
+    role = typeof role === 'string' && role.trim() ? role.trim().slice(0, 100) : 'Software Engineer';
 
     const prompt = `You are a Principal Hiring Manager and Elite Interview Coach evaluating an answer for a "${role}" position.
 
@@ -1017,7 +1080,7 @@ Analyze the candidate's exact answer thoroughly and provide:
 
 Return ONLY a valid JSON object matching this schema without any markdown backticks.`;
 
-    const aiText = await callGeminiApi(prompt, req.user.apiKey);
+    const aiText = await callGeminiApi(prompt);
     const parsed = cleanAndParseJSON(aiText);
 
     if (parsed && typeof parsed.score === 'number') {
@@ -1148,7 +1211,7 @@ Return ONLY a valid JSON object matching this schema:
   ]
 }`;
 
-    const aiText = await callGeminiApi(prompt, req.user.apiKey);
+    const aiText = await callGeminiApi(prompt);
     const parsed = cleanAndParseJSON(aiText);
 
     if (parsed && parsed.fullName && parsed.summary && parsed.projects) {
@@ -1190,7 +1253,7 @@ router.post('/quiz/generate', async (req, res) => {
       }
     ]`;
 
-    const aiText = await callGeminiApi(prompt, req.user.apiKey);
+    const aiText = await callGeminiApi(prompt);
     const parsed = cleanAndParseJSON(aiText);
 
     if (parsed && Array.isArray(parsed) && parsed.length > 0) {
@@ -1778,7 +1841,7 @@ router.post('/star/polish', async (req, res) => {
       "tips": ["Tip 1", "Tip 2"]
     }`;
 
-    const aiText = await callGeminiApi(prompt, req.user.apiKey);
+    const aiText = await callGeminiApi(prompt);
     const parsed = cleanAndParseJSON(aiText);
 
     if (parsed && parsed.polishedStory) {

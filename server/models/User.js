@@ -6,6 +6,8 @@ const userSchema = new mongoose.Schema({
   passwordHash: { type: String, required: true },
   role: { type: String, enum: ['student', 'admin'], default: 'student' },
   apiKey: { type: String, default: '' },
+  streakCount: { type: Number, default: 0 },
+  lastActiveDate: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now }
 });
 

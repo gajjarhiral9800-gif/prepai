@@ -47,7 +47,7 @@ function PerformanceCompare({ setActiveTab }) {
     avgQuizScore: 0,
     avgInterviewScore: 0,
     overallAvgScore: 0,
-    practiceStreak: 1
+    practiceStreak: 0
   };
 
   const cohortMetrics = data?.cohortMetrics || {

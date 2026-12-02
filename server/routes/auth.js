@@ -9,6 +9,7 @@ import { otpStore } from '../utils/otpStore.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'prepai_jwt_super_secret_key_2026_secure';
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
 // Helper to generate JWT Token
 const generateToken = (user) => {
@@ -25,21 +26,26 @@ router.post('/register', async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Name is required' });
+    if (!name || typeof name !== 'string' || !name.trim()) {
+      return res.status(400).json({ error: 'Full name is required' });
     }
 
-    if (!email || !email.includes('@')) {
+    if (name.trim().length < 2 || name.trim().length > 60) {
+      return res.status(400).json({ error: 'Full name must be between 2 and 60 characters' });
+    }
+
+    if (!email || typeof email !== 'string' || !EMAIL_REGEX.test(email.trim())) {
       return res.status(400).json({ error: 'Please enter a valid email address' });
     }
 
-    if (!password || password.length < 6) {
+    if (!password || typeof password !== 'string' || password.length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters long' });
     }
 
-    const existingUser = await db.findUserByEmail(email);
+    const cleanEmail = email.trim().toLowerCase();
+    const existingUser = await db.findUserByEmail(cleanEmail);
     if (existingUser) {
-      return res.status(400).json({ error: 'User with this email already exists' });
+      return res.status(400).json({ error: 'An account with this email already exists' });
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -47,11 +53,11 @@ router.post('/register', async (req, res) => {
 
     const newUser = await db.createUser({
       name: name.trim(),
-      email: email.trim().toLowerCase(),
+      email: cleanEmail,
       passwordHash
     });
 
-    const { passwordHash: _, ...cleanUser } = newUser;
+    const { passwordHash: _, apiKey: __, ...cleanUser } = newUser;
 
     return res.status(201).json({
       message: 'Registration successful. Please log in with your credentials to verify your account.',
@@ -68,8 +74,16 @@ router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    if (!email || typeof email !== 'string' || !email.trim()) {
+      return res.status(400).json({ error: 'Email address is required' });
+    }
+
+    if (!EMAIL_REGEX.test(email.trim())) {
+      return res.status(400).json({ error: 'Please enter a valid email address' });
+    }
+
+    if (!password || typeof password !== 'string' || !password) {
+      return res.status(400).json({ error: 'Password is required' });
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -84,8 +98,9 @@ router.post('/login', async (req, res) => {
     }
 
     // Direct Login: User remembers email and password -> instant token & direct access
-    const token = generateToken(user);
-    const { passwordHash: _, ...cleanUser } = user;
+    const activeUser = (await db.recordUserActivity(user.id)) || user;
+    const token = generateToken(activeUser);
+    const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
     cleanUser.role = cleanUser.email === 'hiral2005gajjar@gmail.com' ? 'admin' : 'student';
 
     console.log(`✅ [LOGIN SUCCESS] User: ${cleanEmail} (${cleanUser.role})`);
@@ -204,8 +219,10 @@ router.post('/verify-otp', async (req, res) => {
       return res.status(404).json({ error: 'User account not found' });
     }
 
-    const token = generateToken(user);
-    const { passwordHash: _, ...cleanUser } = user;
+    const activeUser = (await db.recordUserActivity(user.id)) || user;
+    const token = generateToken(activeUser);
+    const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
+    cleanUser.role = cleanUser.email === 'hiral2005gajjar@gmail.com' ? 'admin' : 'student';
 
     return res.json({
       message: 'Login successful',
@@ -259,24 +276,11 @@ router.post('/resend-otp', async (req, res) => {
 });
 
 // GET /api/auth/me
-router.get('/me', authMiddleware, (req, res) => {
-  res.json({ user: req.user });
-});
-
-// PUT /api/auth/api-key
-router.put('/api-key', authMiddleware, async (req, res) => {
-  try {
-    const { apiKey } = req.body;
-    const updatedUser = await db.updateUserApiKey(req.user.id, apiKey || '');
-    if (!updatedUser) {
-      return res.status(404).json({ error: 'User not found' });
-    }
-    const { passwordHash: _, ...cleanUser } = updatedUser;
-    res.json({ message: 'API Key updated successfully', user: cleanUser });
-  } catch (err) {
-    console.error('Update API Key error:', err);
-    res.status(500).json({ error: 'Server error updating API key' });
-  }
+router.get('/me', authMiddleware, async (req, res) => {
+  const activeUser = (await db.recordUserActivity(req.user.id)) || req.user;
+  const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
+  cleanUser.role = req.user.role;
+  res.json({ user: cleanUser });
 });
 
 export default router;

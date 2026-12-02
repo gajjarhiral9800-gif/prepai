@@ -43,7 +43,7 @@ function Dashboard({ setActiveTab }) {
     totalStarStories: 0,
     avgInterviewScore: 0,
     avgQuizScore: 0,
-    practiceStreakDays: 1
+    practiceStreakDays: 0
   };
 
   return (
@@ -62,7 +62,9 @@ function Dashboard({ setActiveTab }) {
         <div className="streak-card">
           <Flame size={32} className="flame-icon" />
           <div className="streak-info">
-            <span className="streak-num">{metrics.practiceStreakDays} Days</span>
+            <span className="streak-num">
+              {metrics.practiceStreakDays} {metrics.practiceStreakDays === 1 ? 'Day' : 'Days'}
+            </span>
             <span className="streak-label">Active Streak</span>
           </div>
         </div>

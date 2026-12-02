@@ -4,6 +4,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { db } from '../db.js';
 import { authMiddleware } from '../middleware/auth.js';
+import { getActiveStreak } from '../utils/streak.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,7 +18,12 @@ router.use(authMiddleware);
 // GET /api/user/dashboard
 router.get('/dashboard', async (req, res) => {
   try {
-    const sessions = await db.getUserSessions(req.user.id);
+    const [activeUser, sessions] = await Promise.all([
+      db.recordUserActivity(req.user.id),
+      db.getUserSessions(req.user.id)
+    ]);
+    const userForStreak = activeUser || req.user;
+    const practiceStreakDays = getActiveStreak(userForStreak, sessions);
     
     const interviews = sessions.filter(s => s.type === 'interview');
     const quizzes = sessions.filter(s => s.type === 'quiz');
@@ -45,7 +51,7 @@ router.get('/dashboard', async (req, res) => {
         totalStarStories: starStories.length,
         avgInterviewScore,
         avgQuizScore,
-        practiceStreakDays: sessions.length > 0 ? Math.min(sessions.length, 7) : 1
+        practiceStreakDays
       },
       recentSessions: sessions.slice(-10).reverse()
     });
@@ -59,6 +65,7 @@ router.get('/dashboard', async (req, res) => {
 router.get('/performance-compare', async (req, res) => {
   try {
     const currentUserId = req.user.id;
+    await db.recordUserActivity(currentUserId);
     const allUsers = await db.getAllUsers();
     const allSessions = await db.getAllSessions();
 
@@ -99,7 +106,7 @@ router.get('/performance-compare', async (req, res) => {
         avgInterviewScore,
         overallAvgScore,
         sessionsCount: uSessions.length,
-        practiceStreak: uSessions.length > 0 ? Math.min(uSessions.length, 7) : 1
+        practiceStreak: getActiveStreak(u, uSessions)
       };
     });
 
@@ -173,7 +180,7 @@ router.get('/performance-compare', async (req, res) => {
       avgQuizScore: 0,
       avgInterviewScore: 0,
       overallAvgScore: 0,
-      practiceStreak: 1
+      practiceStreak: 0
     };
 
     // Domain / Topic Breakdown Comparison
@@ -265,6 +272,8 @@ router.post('/save-session', async (req, res) => {
       score: score || 0,
       data: data || {}
     });
+
+    await db.recordUserActivity(req.user.id);
 
     res.status(201).json({ message: 'Session saved successfully', session: saved });
   } catch (err) {

@@ -422,6 +422,17 @@ textarea {
   margin-bottom: 1rem;
 }
 
+/* Individual Auth Field Error (JavaScript Validations) */
+.auth-field-error {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #f87171;
+  font-size: 0.8rem;
+  font-weight: 500;
+  margin-top: 0.35rem;
+}
+
 /* OTP Verification Styles */
 .otp-email-badge {
   display: inline-flex;

@@ -7,7 +7,6 @@ import MockInterview from './components/Interview/MockInterview';
 import ResumeAnalyzer from './components/Resume/ResumeAnalyzer';
 import QuizGenerator from './components/Quiz/QuizGenerator';
 import StarBuilder from './components/StarBuilder/StarBuilder';
-import ApiKeySettings from './components/Settings/ApiKeySettings';
 import AdminPanel from './components/Admin/AdminPanel';
 import UserProfileModal from './components/Profile/UserProfileModal';
 import StudyHub from './components/Resources/StudyHub';
@@ -20,7 +19,6 @@ import {
   FileText,
   Award,
   LogOut,
-  Key,
   User,
   Menu,
   X,
@@ -176,13 +174,6 @@ function MainApp() {
               >
                 <TrendingUp size={18} /> Performance
               </button>
-
-              <button
-                className={`nav-item ${activeTab === 'settings' ? 'active' : ''}`}
-                onClick={() => { setActiveTab('settings'); setMobileMenuOpen(false); }}
-              >
-                <Key size={18} /> Settings
-              </button>
             </>
           )}
         </nav>
@@ -228,7 +219,6 @@ function MainApp() {
             {activeTab === 'star' && <StarBuilder />}
             {activeTab === 'study' && <StudyHub />}
             {activeTab === 'compare' && <PerformanceCompare setActiveTab={setActiveTab} />}
-            {activeTab === 'settings' && <ApiKeySettings />}
           </>
         )}
       </main>

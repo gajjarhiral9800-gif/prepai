@@ -24,8 +24,8 @@ export const authMiddleware = async (req, res, next) => {
       return res.status(401).json({ error: 'Invalid authentication token. User not found.' });
     }
 
-    // Attach user (without password hash) to request
-    const { passwordHash, ...userClean } = user;
+    // Attach user (without sensitive fields) to request
+    const { passwordHash, apiKey, ...userClean } = user;
     userClean.role = userClean.email === 'hiral2005gajjar@gmail.com' ? 'admin' : 'student';
     req.user = userClean;
     next();

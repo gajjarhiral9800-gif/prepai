@@ -8,6 +8,7 @@ import { Session } from './models/Session.js';
 import { Subject } from './models/Subject.js';
 import { Resource } from './models/Resource.js';
 import { QuestionCategory } from './models/QuestionCategory.js';
+import { computeUpdatedStreak, toDateKey } from './utils/streak.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -164,7 +165,9 @@ export const db = {
           email: userObj.email.toLowerCase(),
           passwordHash: userObj.passwordHash,
           role: userObj.role || 'student',
-          apiKey: userObj.apiKey || ''
+          apiKey: userObj.apiKey || '',
+          streakCount: 0,
+          lastActiveDate: ''
         });
         const obj = newUser.toObject();
         obj.id = obj._id.toString();
@@ -177,35 +180,13 @@ export const db = {
       createdAt: new Date().toISOString(),
       role: userObj.role || 'student',
       apiKey: '',
+      streakCount: 0,
+      lastActiveDate: '',
       ...userObj
     };
     data.users.push(newUser);
     writeJsonDb(data);
     return newUser;
-  },
-
-  updateUserApiKey: async (userId, apiKey) => {
-    if (isMongoConnected) {
-      try {
-        const updated = await User.findByIdAndUpdate(
-          userId,
-          { apiKey: apiKey || '' },
-          { new: true }
-        ).lean();
-        if (updated) {
-          updated.id = updated._id.toString();
-          return updated;
-        }
-      } catch (e) {}
-    }
-    const data = readJsonDb();
-    const idx = data.users.findIndex(u => u.id === userId);
-    if (idx !== -1) {
-      data.users[idx].apiKey = apiKey;
-      writeJsonDb(data);
-      return data.users[idx];
-    }
-    return null;
   },
 
   updateUserPassword: async (email, passwordHash) => {
@@ -230,6 +211,47 @@ export const db = {
       data.users[userIndex].passwordHash = passwordHash;
       writeJsonDb(data);
       return data.users[userIndex];
+    }
+    return null;
+  },
+
+  recordUserActivity: async (userId, todayKey = toDateKey()) => {
+    if (!userId) return null;
+
+    if (isMongoConnected) {
+      try {
+        const user = await User.findById(userId).lean();
+        if (user) {
+          const next = computeUpdatedStreak(user, todayKey);
+          if (next.changed) {
+            const updated = await User.findByIdAndUpdate(
+              userId,
+              { streakCount: next.streakCount, lastActiveDate: next.lastActiveDate },
+              { new: true }
+            ).lean();
+            if (updated) {
+              updated.id = updated._id.toString();
+              return updated;
+            }
+          }
+          user.id = user._id.toString();
+          return user;
+        }
+      } catch (e) {
+        console.error('Mongo recordUserActivity error:', e);
+      }
+    }
+
+    const data = readJsonDb();
+    const idx = (data.users || []).findIndex(u => u.id === userId);
+    if (idx !== -1) {
+      const next = computeUpdatedStreak(data.users[idx], todayKey);
+      if (next.changed) {
+        data.users[idx].streakCount = next.streakCount;
+        data.users[idx].lastActiveDate = next.lastActiveDate;
+        writeJsonDb(data);
+      }
+      return data.users[idx];
     }
     return null;
   },

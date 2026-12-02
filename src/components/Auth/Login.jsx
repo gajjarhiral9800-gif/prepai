@@ -33,12 +33,39 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const otpInputsRef = useRef([]);
 
+  // Field-level error states (JavaScript Validations)
+  const [loginErrors, setLoginErrors] = useState({});
+  const [forgotEmailError, setForgotEmailError] = useState('');
+  const [resetErrors, setResetErrors] = useState({});
+
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState(initialSuccessMsg || '');
   const [loading, setLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const { login, forgotPassword, resetPassword } = useAuth();
+
+  const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+
+  const validateLoginEmail = (val) => {
+    if (!val || typeof val !== 'string' || !val.trim()) {
+      return 'Email address is required.';
+    }
+    if (!EMAIL_REGEX.test(val.trim())) {
+      return 'Please enter a valid email address (e.g. name@example.com).';
+    }
+    return '';
+  };
+
+  const validateLoginPassword = (val) => {
+    if (!val) {
+      return 'Password is required.';
+    }
+    if (val.length < 6) {
+      return 'Password must be at least 6 characters long.';
+    }
+    return '';
+  };
 
   useEffect(() => {
     if (prefilledEmail) {
@@ -77,16 +104,22 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
     setError('');
     setSuccessMsg('');
 
-    if (!email || !password) {
-      setError('Please fill in both email and password.');
+    // JavaScript Validation for Login
+    const emailErr = validateLoginEmail(email);
+    const passErr = validateLoginPassword(password);
+
+    const errs = {};
+    if (emailErr) errs.email = emailErr;
+    if (passErr) errs.password = passErr;
+
+    if (Object.keys(errs).length > 0) {
+      setLoginErrors(errs);
       return;
     }
 
     setLoading(true);
     try {
-      await login(email, password);
-      // login() stores token and sets user state in AuthContext.
-      // App.jsx will automatically route user to home page (or admin panel if admin)!
+      await login(email.trim().toLowerCase(), password);
     } catch (err) {
       setError(err.message || 'Login failed. Please check your email and password.');
     } finally {
@@ -101,9 +134,11 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+    setForgotEmailError('');
 
-    if (!forgotEmail || !forgotEmail.trim()) {
-      setError('Please enter your registered email address.');
+    const emailErr = validateLoginEmail(forgotEmail);
+    if (emailErr) {
+      setForgotEmailError(emailErr);
       return;
     }
 
@@ -128,20 +163,29 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+    setResetErrors({});
 
     const otpCode = otpDigits.join('').trim();
-    if (otpCode.length !== 6) {
-      setError('Please enter the complete 6-digit verification code.');
-      return;
+    const errs = {};
+
+    if (!otpCode || otpCode.length !== 6 || !/^\d{6}$/.test(otpCode)) {
+      errs.otp = 'Please enter all 6 numeric digits of your verification code.';
     }
 
-    if (!newPassword || newPassword.length < 6) {
-      setError('New password must be at least 6 characters long.');
-      return;
+    if (!newPassword) {
+      errs.newPassword = 'New password is required.';
+    } else if (newPassword.length < 6) {
+      errs.newPassword = 'New password must be at least 6 characters long.';
     }
 
-    if (newPassword !== confirmPassword) {
-      setError('New password and confirm password do not match.');
+    if (!confirmPassword) {
+      errs.confirmPassword = 'Please confirm your new password.';
+    } else if (newPassword !== confirmPassword) {
+      errs.confirmPassword = 'New password and confirm password do not match.';
+    }
+
+    if (Object.keys(errs).length > 0) {
+      setResetErrors(errs);
       return;
     }
 
@@ -252,7 +296,7 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
             </div>
           )}
 
-          <form onSubmit={handleLoginSubmit} className="auth-form">
+          <form onSubmit={handleLoginSubmit} noValidate className="auth-form">
             <div className="input-group">
               <label>Email Address</label>
               <div className="input-wrapper">
@@ -261,11 +305,28 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   type="email"
                   placeholder="you@example.com"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (loginErrors.email) setLoginErrors((prev) => ({ ...prev, email: '' }));
+                    if (error) setError('');
+                  }}
+                  onBlur={() => {
+                    const err = validateLoginEmail(email);
+                    setLoginErrors((prev) => ({ ...prev, email: err }));
+                  }}
                   autoComplete="email"
-                  required
+                  style={{
+                    borderColor: loginErrors.email ? '#ef4444' : undefined,
+                    boxShadow: loginErrors.email ? '0 0 0 1px #ef4444' : undefined
+                  }}
                 />
               </div>
+              {loginErrors.email && (
+                <div className="auth-field-error">
+                  <AlertCircle size={13} />
+                  <span>{loginErrors.email}</span>
+                </div>
+              )}
             </div>
 
             <div className="input-group">
@@ -278,6 +339,8 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                     setForgotEmail(email);
                     setError('');
                     setSuccessMsg('');
+                    setLoginErrors({});
+                    setForgotEmailError('');
                     setMode('forgot-request');
                   }}
                 >
@@ -290,9 +353,21 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   type={showPassword ? 'text' : 'password'}
                   placeholder="••••••••"
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (loginErrors.password) setLoginErrors((prev) => ({ ...prev, password: '' }));
+                    if (error) setError('');
+                  }}
+                  onBlur={() => {
+                    const err = validateLoginPassword(password);
+                    setLoginErrors((prev) => ({ ...prev, password: err }));
+                  }}
                   autoComplete="current-password"
-                  required
+                  style={{
+                    borderColor: loginErrors.password ? '#ef4444' : undefined,
+                    boxShadow: loginErrors.password ? '0 0 0 1px #ef4444' : undefined,
+                    paddingRight: '2.8rem'
+                  }}
                 />
                 <button
                   type="button"
@@ -314,6 +389,12 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              {loginErrors.password && (
+                <div className="auth-field-error">
+                  <AlertCircle size={13} />
+                  <span>{loginErrors.password}</span>
+                </div>
+              )}
             </div>
 
             <button type="submit" className="btn-primary auth-submit" disabled={loading}>
@@ -363,7 +444,7 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
             </div>
           )}
 
-          <form onSubmit={handleForgotRequestSubmit} className="auth-form">
+          <form onSubmit={handleForgotRequestSubmit} noValidate className="auth-form">
             <div className="input-group">
               <label>Registered Email Address</label>
               <div className="input-wrapper">
@@ -372,12 +453,29 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   type="email"
                   placeholder="Enter your registered email..."
                   value={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
+                  onChange={(e) => {
+                    setForgotEmail(e.target.value);
+                    if (forgotEmailError) setForgotEmailError('');
+                    if (error) setError('');
+                  }}
+                  onBlur={() => {
+                    const err = validateLoginEmail(forgotEmail);
+                    setForgotEmailError(err);
+                  }}
                   autoComplete="email"
                   autoFocus
-                  required
+                  style={{
+                    borderColor: forgotEmailError ? '#ef4444' : undefined,
+                    boxShadow: forgotEmailError ? '0 0 0 1px #ef4444' : undefined
+                  }}
                 />
               </div>
+              {forgotEmailError && (
+                <div className="auth-field-error">
+                  <AlertCircle size={13} />
+                  <span>{forgotEmailError}</span>
+                </div>
+              )}
             </div>
 
             <button type="submit" className="btn-primary auth-submit" disabled={loading}>
@@ -397,6 +495,7 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
               onClick={() => {
                 setError('');
                 setSuccessMsg('');
+                setForgotEmailError('');
                 setMode('login');
               }}
               disabled={loading}
@@ -449,7 +548,7 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
             </div>
           )}
 
-          <form onSubmit={handleResetPasswordSubmit} className="auth-form">
+          <form onSubmit={handleResetPasswordSubmit} noValidate className="auth-form">
             {/* 6 Digit OTP Input Boxes */}
             <div className="input-group">
               <label>6-Digit Verification Code</label>
@@ -462,13 +561,27 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                     inputMode="numeric"
                     maxLength={1}
                     value={digit}
-                    onChange={(e) => handleDigitChange(index, e.target.value)}
+                    onChange={(e) => {
+                      handleDigitChange(index, e.target.value);
+                      if (resetErrors.otp) setResetErrors((prev) => ({ ...prev, otp: '' }));
+                      if (error) setError('');
+                    }}
                     onKeyDown={(e) => handleKeyDown(index, e)}
                     className="otp-box"
-                    required
+                    style={{
+                      borderColor: resetErrors.otp ? '#ef4444' : undefined,
+                      boxShadow: resetErrors.otp ? '0 0 0 1px #ef4444' : undefined
+                    }}
                   />
                 ))}
               </div>
+
+              {resetErrors.otp && (
+                <div className="auth-field-error" style={{ justifyContent: 'center', marginTop: '0.5rem' }}>
+                  <AlertCircle size={13} />
+                  <span>{resetErrors.otp}</span>
+                </div>
+              )}
 
               <div className="otp-meta">
                 <span>Didn't receive the code?</span>
@@ -493,9 +606,21 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   type={showNewPassword ? 'text' : 'password'}
                   placeholder="Enter your new password..."
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  minLength={6}
-                  required
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (resetErrors.newPassword) setResetErrors((prev) => ({ ...prev, newPassword: '' }));
+                    if (error) setError('');
+                  }}
+                  onBlur={() => {
+                    if (!newPassword || newPassword.length < 6) {
+                      setResetErrors((prev) => ({ ...prev, newPassword: 'New password must be at least 6 characters long.' }));
+                    }
+                  }}
+                  style={{
+                    borderColor: resetErrors.newPassword ? '#ef4444' : undefined,
+                    boxShadow: resetErrors.newPassword ? '0 0 0 1px #ef4444' : undefined,
+                    paddingRight: '2.8rem'
+                  }}
                 />
                 <button
                   type="button"
@@ -517,6 +642,12 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              {resetErrors.newPassword && (
+                <div className="auth-field-error">
+                  <AlertCircle size={13} />
+                  <span>{resetErrors.newPassword}</span>
+                </div>
+              )}
             </div>
 
             {/* Confirm New Password */}
@@ -528,9 +659,23 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   type={showConfirmPassword ? 'text' : 'password'}
                   placeholder="Re-enter your new password..."
                   value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  minLength={6}
-                  required
+                  onChange={(e) => {
+                    setConfirmPassword(e.target.value);
+                    if (resetErrors.confirmPassword) setResetErrors((prev) => ({ ...prev, confirmPassword: '' }));
+                    if (error) setError('');
+                  }}
+                  onBlur={() => {
+                    if (!confirmPassword) {
+                      setResetErrors((prev) => ({ ...prev, confirmPassword: 'Confirm password is required.' }));
+                    } else if (confirmPassword !== newPassword) {
+                      setResetErrors((prev) => ({ ...prev, confirmPassword: 'Passwords do not match.' }));
+                    }
+                  }}
+                  style={{
+                    borderColor: resetErrors.confirmPassword ? '#ef4444' : undefined,
+                    boxShadow: resetErrors.confirmPassword ? '0 0 0 1px #ef4444' : undefined,
+                    paddingRight: '2.8rem'
+                  }}
                 />
                 <button
                   type="button"
@@ -552,12 +697,18 @@ function Login({ onSwitchToRegister, prefilledEmail = '', initialSuccessMsg = ''
                   {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
+              {resetErrors.confirmPassword && (
+                <div className="auth-field-error">
+                  <AlertCircle size={13} />
+                  <span>{resetErrors.confirmPassword}</span>
+                </div>
+              )}
             </div>
 
             <button
               type="submit"
               className="btn-primary auth-submit"
-              disabled={loading || otpDigits.join('').length !== 6}
+              disabled={loading}
             >
               {loading ? (
                 <span className="spinner"></span>
