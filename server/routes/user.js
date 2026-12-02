@@ -1,29 +1,137 @@
 import express from 'express';
-import path from 'path';
-import fs from 'fs';
-import { fileURLToPath } from 'url';
 import { db } from '../db.js';
 import { authMiddleware } from '../middleware/auth.js';
-import { getActiveStreak } from '../utils/streak.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const UPLOADS_DIR = path.join(__dirname, '..', 'public', 'uploads');
+import { getActiveStreak, getWeeklyActivity } from '../utils/streak.js';
+import { streamResourceFile } from '../utils/resourceStream.js';
 
 const router = express.Router();
 
 // Apply auth middleware to all user routes
 router.use(authMiddleware);
 
+function buildPersonalizedRoadmap(sessions = []) {
+  const recommendations = [];
+  const interviews = sessions.filter(s => s.type === 'interview');
+  const quizzes = sessions.filter(s => s.type === 'quiz');
+  const resumes = sessions.filter(s => s.type === 'resume');
+  const stars = sessions.filter(s => s.type === 'star');
+
+  // 1. Check Resume ATS gaps
+  if (resumes.length === 0) {
+    recommendations.push({
+      id: 'resume-start',
+      priority: 'high',
+      title: 'Scan Your Resume for ATS Compatibility',
+      reason: 'No resume scan recorded yet. Identify missing keywords and role-fit gaps before applying.',
+      actionLabel: 'Open Resume ATS',
+      targetTab: 'resume'
+    });
+  } else {
+    const latestResume = resumes[resumes.length - 1];
+    const missingSkills = latestResume?.data?.missingSkills || [];
+    if (missingSkills.length > 0) {
+      recommendations.push({
+        id: 'resume-skills',
+        priority: 'high',
+        title: `Bridge Missing Skills: ${missingSkills.slice(0, 3).join(', ')}`,
+        reason: `Your latest ATS scan (${latestResume.score || 0}%) flagged ${missingSkills.length} skill gap(s). Review guides in Study Hub or tailor your resume.`,
+        actionLabel: 'Browse Study Hub',
+        targetTab: 'study'
+      });
+    }
+  }
+
+  // 2. Check weakest quiz topic
+  if (quizzes.length === 0) {
+    recommendations.push({
+      id: 'quiz-start',
+      priority: 'medium',
+      title: 'Benchmark Your Core Technical Knowledge',
+      reason: 'Take a 5-question timed or untimed quiz to establish your topic baseline.',
+      actionLabel: 'Take a Quiz',
+      targetTab: 'quiz'
+    });
+  } else {
+    const sortedQuizzes = [...quizzes]
+      .filter(q => typeof q.score === 'number')
+      .sort((a, b) => a.score - b.score);
+    const weakestQuiz = sortedQuizzes[0];
+    if (weakestQuiz && weakestQuiz.score < 75) {
+      recommendations.push({
+        id: 'quiz-weak',
+        priority: 'high',
+        title: `Strengthen ${weakestQuiz.data?.topic || weakestQuiz.title}`,
+        reason: `Your recent quiz score was ${weakestQuiz.score}%. Retake a fresh set to push past 80%.`,
+        actionLabel: 'Practice Quiz',
+        targetTab: 'quiz'
+      });
+    }
+  }
+
+  // 3. Check Mock Interview & STAR readiness
+  if (interviews.length === 0) {
+    recommendations.push({
+      id: 'interview-start',
+      priority: 'medium',
+      title: 'Complete Your First AI Mock Interview',
+      reason: 'Practice speaking answers aloud and get STAR structure + exemplar feedback.',
+      actionLabel: 'Start Interview',
+      targetTab: 'interview'
+    });
+  } else {
+    const sortedInterviews = [...interviews]
+      .filter(i => typeof i.score === 'number')
+      .sort((a, b) => a.score - b.score);
+    const weakestInt = sortedInterviews[0];
+    if (weakestInt && weakestInt.score < 75) {
+      recommendations.push({
+        id: 'interview-weak',
+        priority: 'medium',
+        title: `Improve Interview Depth (${weakestInt.data?.role || 'Target Role'})`,
+        reason: `Lowest mock rating is ${weakestInt.score}%. Focus on metrics and structured storytelling.`,
+        actionLabel: 'Practice Interview',
+        targetTab: 'interview'
+      });
+    }
+  }
+
+  if (stars.length === 0 && recommendations.length < 3) {
+    recommendations.push({
+      id: 'star-start',
+      priority: 'low',
+      title: 'Craft a Polished Behavioral STAR Story',
+      reason: 'Prepare at least one Situation-Task-Action-Result narrative for HR and leadership rounds.',
+      actionLabel: 'Build STAR Story',
+      targetTab: 'star'
+    });
+  }
+
+  if (recommendations.length === 0) {
+    recommendations.push({
+      id: 'keep-momentum',
+      priority: 'low',
+      title: 'Maintain Your Mastery & Cohort Rank',
+      reason: 'Strong scores across modules! Challenge peers with a timed quiz or mock interview.',
+      actionLabel: 'View Leaderboard',
+      targetTab: 'compare'
+    });
+  }
+
+  return recommendations.slice(0, 3);
+}
+
 // GET /api/user/dashboard
 router.get('/dashboard', async (req, res) => {
   try {
-    const [activeUser, sessions] = await Promise.all([
+    const [activeUser, sessions, announcements] = await Promise.all([
       db.recordUserActivity(req.user.id),
-      db.getUserSessions(req.user.id)
+      db.getUserSessions(req.user.id),
+      db.getAnnouncements()
     ]);
     const userForStreak = activeUser || req.user;
     const practiceStreakDays = getActiveStreak(userForStreak, sessions);
+    const weeklyActivity = getWeeklyActivity(userForStreak, sessions);
+    const roadmap = buildPersonalizedRoadmap(sessions);
     
     const interviews = sessions.filter(s => s.type === 'interview');
     const quizzes = sessions.filter(s => s.type === 'quiz');
@@ -53,7 +161,10 @@ router.get('/dashboard', async (req, res) => {
         avgQuizScore,
         practiceStreakDays
       },
-      recentSessions: sessions.slice(-10).reverse()
+      recentSessions: sessions.slice(-10).reverse(),
+      weeklyActivity,
+      roadmap,
+      announcements: (announcements || []).slice(0, 5)
     });
   } catch (err) {
     console.error('Dashboard route error:', err);
@@ -163,6 +274,7 @@ router.get('/performance-compare', async (req, res) => {
         avgQuizScore: s.avgQuizScore,
         avgInterviewScore: s.avgInterviewScore,
         overallAvgScore: s.overallAvgScore,
+        practiceStreak: s.practiceStreak,
         badge
       };
     });
@@ -301,16 +413,43 @@ router.get('/resources/:id/download', async (req, res) => {
     if (!resource) {
       return res.status(404).json({ error: 'Study material not found' });
     }
-    const filename = path.basename(resource.fileUrl);
-    const filePath = path.join(UPLOADS_DIR, filename);
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Study file not found on server' });
-    }
-    const downloadName = resource.fileName || `${(resource.title || 'study-guide').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-    res.download(filePath, downloadName);
+    streamResourceFile(resource, res, { inline: req.query.inline === '1' });
   } catch (err) {
     console.error('Download resource error:', err);
     res.status(500).json({ error: 'Failed to download study guide' });
+  }
+});
+
+// GET /api/user/resources/:id/note
+router.get('/resources/:id/note', async (req, res) => {
+  try {
+    const content = await db.getUserNote(req.user.id, req.params.id);
+    res.json({ content });
+  } catch (err) {
+    console.error('Fetch study note error:', err);
+    res.status(500).json({ error: 'Failed to fetch study note' });
+  }
+});
+
+// PUT /api/user/resources/:id/note
+router.put('/resources/:id/note', async (req, res) => {
+  try {
+    const { content } = req.body;
+    const saved = await db.saveUserNote(req.user.id, req.params.id, content || '');
+    res.json({ message: 'Note synced to your account', content: saved });
+  } catch (err) {
+    console.error('Save study note error:', err);
+    res.status(500).json({ error: 'Failed to save study note' });
+  }
+});
+
+// GET /api/user/announcements
+router.get('/announcements', async (req, res) => {
+  try {
+    const announcements = await db.getAnnouncements();
+    res.json({ announcements: announcements.slice(0, 5) });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch announcements' });
   }
 });
 

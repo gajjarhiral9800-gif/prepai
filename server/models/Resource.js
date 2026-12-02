@@ -6,6 +6,9 @@ const resourceSchema = new mongoose.Schema({
   subject: { type: String, default: 'General' },
   fileUrl: { type: String, required: true },
   fileName: { type: String, required: true },
+  fileSize: { type: Number, default: 0 },
+  mimeType: { type: String, default: 'application/pdf' },
+  gridFsId: { type: String, default: '' },
   uploadedBy: { type: String, default: 'Admin' },
   uploadedAt: { type: Date, default: Date.now }
 });

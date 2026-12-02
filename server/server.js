@@ -11,6 +11,7 @@ import userRoutes from './routes/user.js';
 import aiRoutes from './routes/ai.js';
 import adminRoutes from './routes/admin.js';
 import { db, dbReady } from './db.js';
+import { streamResourceFile } from './utils/resourceStream.js';
 
 
 
@@ -56,20 +57,7 @@ app.get('/api/resources/:id/download', async (req, res) => {
       });
     }
 
-    const filename = path.basename(resource.fileUrl);
-    const filePath = path.join(UPLOADS_DIR, filename);
-
-    if (!fs.existsSync(filePath)) {
-      return res.status(404).json({
-        error: 'Study material file not found on server'
-      });
-    }
-
-    const downloadName =
-      resource.fileName ||
-      `${(resource.title || 'study-guide').replace(/[^a-zA-Z0-9_-]/g, '_')}.pdf`;
-
-    res.download(filePath, downloadName);
+    streamResourceFile(resource, res, { inline: req.query.inline === '1' });
   } catch (err) {
     console.error('Resource download error:', err.message);
 
@@ -90,6 +78,7 @@ app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
     app: 'PrepAI Backend Server',
+    database: db.isMongoConnected() ? 'mongodb' : 'json',
     time: new Date().toISOString()
   });
 });

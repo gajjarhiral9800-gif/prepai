@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { 
   BookOpen, 
@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 
 function StudyHub() {
-  const { apiFetch } = useAuth();
+  const { apiFetch, resolveApiUrl } = useAuth();
   const [resources, setResources] = useState([]);
   const [selectedSubject, setSelectedSubject] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,26 +32,53 @@ function StudyHub() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [studyNotes, setStudyNotes] = useState('');
+  const [noteSyncStatus, setNoteSyncStatus] = useState('');
   const [copyFeedback, setCopyFeedback] = useState(false);
+  const noteSaveTimerRef = useRef(null);
 
   useEffect(() => {
     fetchData();
   }, []);
 
-  // Study Session Timer
+  // Study Session Timer & Synced Notes Loader
   useEffect(() => {
     let timer;
+    let cancelled = false;
     if (activeResource) {
+      const resId = activeResource.id || activeResource._id;
       setStudySeconds(0);
       timer = setInterval(() => {
         setStudySeconds(prev => prev + 1);
       }, 1000);
 
-      // Load saved notes for this resource
-      const savedNotes = localStorage.getItem(`prepai_notes_${activeResource.id || activeResource._id}`) || '';
-      setStudyNotes(savedNotes);
+      // Load local cache immediately, then sync from backend DB
+      const localSaved = localStorage.getItem(`prepai_notes_${resId}`) || '';
+      setStudyNotes(localSaved);
+      setNoteSyncStatus(localSaved ? 'Saved locally' : '');
+
+      apiFetch(`/api/user/resources/${resId}/note`)
+        .then(data => {
+          if (cancelled) return;
+          if (typeof data?.content === 'string' && data.content.length > 0) {
+            setStudyNotes(data.content);
+            localStorage.setItem(`prepai_notes_${resId}`, data.content);
+            setNoteSyncStatus('Synced to your account');
+          } else if (localSaved) {
+            apiFetch(`/api/user/resources/${resId}/note`, {
+              method: 'PUT',
+              body: JSON.stringify({ content: localSaved })
+            }).then(() => {
+              if (!cancelled) setNoteSyncStatus('Synced to your account');
+            }).catch(() => {});
+          }
+        })
+        .catch(() => {});
     }
-    return () => clearInterval(timer);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      if (noteSaveTimerRef.current) clearTimeout(noteSaveTimerRef.current);
+    };
   }, [activeResource]);
 
   // Handle ESC key to exit study reader
@@ -80,9 +107,21 @@ function StudyHub() {
 
   const handleNotesChange = (text) => {
     setStudyNotes(text);
-    if (activeResource) {
-      localStorage.setItem(`prepai_notes_${activeResource.id || activeResource._id}`, text);
-    }
+    if (!activeResource) return;
+
+    const resId = activeResource.id || activeResource._id;
+    localStorage.setItem(`prepai_notes_${resId}`, text);
+    setNoteSyncStatus('Syncing...');
+
+    if (noteSaveTimerRef.current) clearTimeout(noteSaveTimerRef.current);
+    noteSaveTimerRef.current = setTimeout(() => {
+      apiFetch(`/api/user/resources/${resId}/note`, {
+        method: 'PUT',
+        body: JSON.stringify({ content: text })
+      })
+        .then(() => setNoteSyncStatus('Synced to your account'))
+        .catch(() => setNoteSyncStatus('Saved locally'));
+    }, 600);
   };
 
   const handleCopyNotes = () => {
@@ -315,7 +354,7 @@ function StudyHub() {
 
                 {/* 2. Download PDF directly */}
                 <a
-                  href={`/api/resources/${item.id || item._id}/download`}
+                  href={resolveApiUrl(`/api/resources/${item.id || item._id}/download`)}
                   download={item.fileName || `${item.title}.pdf`}
                   className="btn-study-download"
                   title="Download PDF to your computer"
@@ -325,7 +364,7 @@ function StudyHub() {
 
                 {/* 3. Open in new browser tab */}
                 <a
-                  href={item.fileUrl}
+                  href={resolveApiUrl(item.fileUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="btn-study-ext"
@@ -403,7 +442,7 @@ function StudyHub() {
 
                 {/* Open in full tab */}
                 <a 
-                  href={activeResource.fileUrl} 
+                  href={resolveApiUrl(activeResource.fileUrl)} 
                   target="_blank" 
                   rel="noopener noreferrer"
                   className="btn-modal-action"
@@ -414,7 +453,7 @@ function StudyHub() {
 
                 {/* Download PDF button */}
                 <a 
-                  href={`/api/resources/${activeResource.id || activeResource._id}/download`} 
+                  href={resolveApiUrl(`/api/resources/${activeResource.id || activeResource._id}/download`)} 
                   download={activeResource.fileName || `${activeResource.title}.pdf`}
                   className="btn-modal-action"
                   title="Download PDF"
@@ -447,7 +486,7 @@ function StudyHub() {
               {/* PDF Viewer Pane */}
               <div className="study-viewer-pane">
                 <iframe
-                  src={`${activeResource.fileUrl}#toolbar=1&navpanes=1`}
+                  src={`${resolveApiUrl(activeResource.fileUrl)}#toolbar=1&navpanes=1`}
                   title={activeResource.title}
                   className="study-pdf-frame"
                 />
@@ -477,7 +516,7 @@ function StudyHub() {
                   </div>
 
                   <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>
-                    Jot down key takeaways, interview questions, or formulas while reviewing this document. Notes are auto-saved to your browser.
+                    Jot down key takeaways, interview questions, or formulas while reviewing this document. Notes sync automatically to your account.
                   </p>
 
                   <textarea
@@ -488,7 +527,7 @@ function StudyHub() {
                   />
 
                   <div className="study-notes-footer">
-                    <span>Auto-saved locally</span>
+                    <span>{noteSyncStatus || 'Auto-saved to your account'}</span>
                     {studyNotes && (
                       <button 
                         onClick={() => handleNotesChange('')}

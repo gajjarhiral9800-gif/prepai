@@ -19,21 +19,37 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
-// Multer storage for student resources
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, UPLOADS_DIR),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    cb(null, 'res_' + Date.now() + '_' + Math.random().toString(36).substring(2, 6) + ext);
-  }
+// Multer memory storage so files can be persisted to MongoDB GridFS (or disk fallback)
+const uploadResource = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 15 * 1024 * 1024 }
 });
-const uploadResource = multer({ storage });
+
+function buildSystemHealth() {
+  const mongoUp = db.isMongoConnected();
+  const hasGemini = Boolean((process.env.GEMINI_API_KEY || '').trim());
+  const hasBrevo = Boolean((process.env.BREVO_API_KEY || '').trim() && (process.env.BREVO_SENDER_EMAIL || '').trim());
+  const hasSmtp = Boolean((process.env.EMAIL_USER || '').trim() && (process.env.EMAIL_PASS || '').trim());
+
+  return {
+    status: 'online',
+    isMongoConnected: mongoUp,
+    databaseMode: mongoUp ? 'MongoDB Atlas Connected' : 'Local JSON Fallback',
+    storageMode: mongoUp ? 'MongoDB GridFS (Persistent)' : 'Local Disk (/uploads)',
+    aiEngine: hasGemini ? 'Gemini AI Active' : 'Smart Fallback Mode',
+    emailService: hasBrevo ? 'Brevo API Active' : hasSmtp ? 'Gmail SMTP Fallback' : 'Email Not Configured',
+    serverTime: new Date().toISOString()
+  };
+}
 
 // 1. GET /api/admin/analytics
 router.get('/analytics', async (req, res) => {
   try {
     const analytics = await db.getAdminAnalytics();
-    res.json(analytics);
+    res.json({
+      ...analytics,
+      systemHealth: buildSystemHealth()
+    });
   } catch (err) {
     console.error('Admin analytics error:', err);
     res.status(500).json({ error: 'Failed to fetch platform analytics' });
@@ -195,7 +211,27 @@ router.post('/resources', uploadResource.single('resourceFile'), async (req, res
     if (!title || !req.file) {
       return res.status(400).json({ error: 'Title and resource file are required' });
     }
-    const fileUrl = `/uploads/${req.file.filename}`;
+
+    let gridFsId = '';
+    let fileUrl = '';
+    const mimeType = req.file.mimetype || 'application/pdf';
+
+    if (db.isMongoConnected()) {
+      const ext = path.extname(req.file.originalname) || '.pdf';
+      const storageName = `res_${Date.now()}_${Math.random().toString(36).substring(2, 6)}${ext}`;
+      gridFsId = (await db.saveResourceFile({
+        buffer: req.file.buffer,
+        filename: storageName,
+        contentType: mimeType
+      })) || '';
+      fileUrl = '/api/resources/pending/download?inline=1';
+    } else {
+      const ext = path.extname(req.file.originalname) || '.pdf';
+      const diskName = `res_${Date.now()}_${Math.random().toString(36).substring(2, 6)}${ext}`;
+      fs.writeFileSync(path.join(UPLOADS_DIR, diskName), req.file.buffer);
+      fileUrl = `/uploads/${diskName}`;
+    }
+
     const resource = await db.createResource({
       title: title.trim(),
       description: description ? description.trim() : '',
@@ -203,6 +239,8 @@ router.post('/resources', uploadResource.single('resourceFile'), async (req, res
       fileUrl,
       fileName: req.file.originalname,
       fileSize: req.file.size || 0,
+      mimeType,
+      gridFsId,
       uploadedBy: req.user.name || 'Admin'
     });
     res.status(201).json({ message: 'Resource uploaded successfully', resource });
@@ -216,7 +254,10 @@ router.delete('/resources/:id', async (req, res) => {
   try {
     const { id } = req.params;
     const resource = await db.getResourceById(id);
-    if (resource && resource.fileUrl) {
+    if (resource?.gridFsId) {
+      await db.deleteResourceFile(resource.gridFsId);
+    }
+    if (resource && resource.fileUrl && !resource.fileUrl.startsWith('/api/')) {
       const filename = path.basename(resource.fileUrl);
       const filePath = path.join(UPLOADS_DIR, filename);
       if (fs.existsSync(filePath)) {
@@ -227,6 +268,45 @@ router.delete('/resources/:id', async (req, res) => {
     res.json({ message: 'Resource deleted successfully' });
   } catch (err) {
     res.status(500).json({ error: 'Failed to delete resource' });
+  }
+});
+
+// 4. Platform Announcements
+router.get('/announcements', async (req, res) => {
+  try {
+    const announcements = await db.getAnnouncements();
+    res.json({ announcements });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch announcements' });
+  }
+});
+
+router.post('/announcements', async (req, res) => {
+  try {
+    const { title, message, type } = req.body;
+    if (!title || !title.trim() || !message || !message.trim()) {
+      return res.status(400).json({ error: 'Announcement title and message are required' });
+    }
+    const allowedTypes = ['info', 'important', 'event'];
+    const announcement = await db.createAnnouncement({
+      title: title.trim(),
+      message: message.trim(),
+      type: allowedTypes.includes(type) ? type : 'info',
+      createdBy: req.user.name || 'Admin'
+    });
+    res.status(201).json({ message: 'Announcement published', announcement });
+  } catch (err) {
+    console.error('Create announcement error:', err);
+    res.status(500).json({ error: 'Failed to publish announcement' });
+  }
+});
+
+router.delete('/announcements/:id', async (req, res) => {
+  try {
+    await db.deleteAnnouncement(req.params.id);
+    res.json({ message: 'Announcement deleted' });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to delete announcement' });
   }
 });
 

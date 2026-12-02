@@ -1230,7 +1230,15 @@ Return ONLY a valid JSON object matching this schema:
 // 4. POST /api/ai/quiz/generate
 router.post('/quiz/generate', async (req, res) => {
   try {
-    const { topic = 'React & Web Development', count = 5 } = req.body;
+    let { topic = 'React & Web Development', count = 5 } = req.body;
+    if (!topic || typeof topic !== 'string' || !topic.trim()) {
+      return res.status(400).json({ error: 'Quiz topic is required' });
+    }
+    topic = topic.trim().replace(/<[^>]*>/g, '').slice(0, 100);
+    if (topic.length < 2) {
+      return res.status(400).json({ error: 'Quiz topic must be at least 2 characters long' });
+    }
+    count = Number(count) === 10 ? 10 : 5;
     const sessionSeed = `seed_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
 
     const prompt = `Generate a ${count}-question multiple choice quiz SPECIFICALLY on the topic of "${topic}".

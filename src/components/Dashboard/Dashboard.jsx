@@ -6,21 +6,22 @@ import {
   FileText, 
   Award, 
   Flame, 
-  Play, 
   Sparkles, 
   ArrowRight,
   Clock,
   CheckCircle2,
-  Key,
   BookOpen,
   TrendingUp,
-  Users
+  Megaphone,
+  Target,
+  X
 } from 'lucide-react';
 
 function Dashboard({ setActiveTab }) {
   const { user, apiFetch } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [dismissedAnnIds, setDismissedAnnIds] = useState([]);
 
   useEffect(() => {
     const fetchDashboard = async () => {
@@ -45,9 +46,70 @@ function Dashboard({ setActiveTab }) {
     avgQuizScore: 0,
     practiceStreakDays: 0
   };
+  const weeklyActivity = data?.weeklyActivity || [];
+  const roadmap = data?.roadmap || [];
+  const announcements = (data?.announcements || []).filter(
+    (a) => !dismissedAnnIds.includes(a.id || a._id)
+  );
 
   return (
     <div className="dashboard-container">
+      {/* Admin Announcements Banner */}
+      {announcements.length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem', marginBottom: '1.25rem' }}>
+          {announcements.map((ann) => {
+            const annId = ann.id || ann._id;
+            const badgeStyle =
+              ann.type === 'important'
+                ? { bg: 'rgba(239, 68, 68, 0.14)', border: 'rgba(239, 68, 68, 0.35)', color: '#fca5a5', label: 'IMPORTANT' }
+                : ann.type === 'event'
+                  ? { bg: 'rgba(245, 158, 11, 0.14)', border: 'rgba(245, 158, 11, 0.35)', color: '#fcd34d', label: 'EVENT' }
+                  : { bg: 'rgba(56, 189, 248, 0.12)', border: 'rgba(56, 189, 248, 0.35)', color: '#7dd3fc', label: 'NOTICE' };
+            return (
+              <div
+                key={annId}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: '1rem',
+                  padding: '0.9rem 1.15rem',
+                  borderRadius: '12px',
+                  background: badgeStyle.bg,
+                  border: `1px solid ${badgeStyle.border}`
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '0.75rem' }}>
+                  <Megaphone size={18} style={{ color: badgeStyle.color, marginTop: '2px', flexShrink: 0 }} />
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.2rem' }}>
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, letterSpacing: '0.04em', color: badgeStyle.color }}>
+                        {badgeStyle.label}
+                      </span>
+                      <strong style={{ color: '#f8fafc', fontSize: '0.95rem' }}>{ann.title}</strong>
+                      {ann.createdAt && (
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          • {new Date(ann.createdAt).toLocaleDateString()}
+                        </span>
+                      )}
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.85rem', color: '#e2e8f0' }}>{ann.message}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDismissedAnnIds((prev) => [...prev, annId])}
+                  style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '0.2rem' }}
+                  title="Dismiss notice"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       {/* Welcome Banner */}
       <div className="welcome-banner">
         <div className="welcome-content">
@@ -59,14 +121,55 @@ function Dashboard({ setActiveTab }) {
             Track your progress, simulate realistic AI technical interviews, scan your resume for ATS optimization, and test your knowledge.
           </p>
         </div>
-        <div className="streak-card">
-          <Flame size={32} className="flame-icon" />
-          <div className="streak-info">
-            <span className="streak-num">
-              {metrics.practiceStreakDays} {metrics.practiceStreakDays === 1 ? 'Day' : 'Days'}
-            </span>
-            <span className="streak-label">Active Streak</span>
+        <div className="streak-card" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: '0.75rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+            <Flame size={32} className="flame-icon" />
+            <div className="streak-info">
+              <span className="streak-num">
+                {metrics.practiceStreakDays} {metrics.practiceStreakDays === 1 ? 'Day' : 'Days'}
+              </span>
+              <span className="streak-label">Active Streak</span>
+            </div>
           </div>
+
+          {weeklyActivity.length > 0 && (
+            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }} title="Last 7 days activity">
+              {weeklyActivity.map((day) => (
+                <div
+                  key={day.date}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: '0.2rem'
+                  }}
+                >
+                  <span
+                    style={{
+                      width: '22px',
+                      height: '22px',
+                      borderRadius: '6px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.7rem',
+                      fontWeight: 700,
+                      background: day.active
+                        ? 'linear-gradient(135deg, #f59e0b, #ea580c)'
+                        : 'rgba(255, 255, 255, 0.08)',
+                      color: day.active ? '#fff' : '#64748b',
+                      border: day.isToday ? '1px solid #fbbf24' : '1px solid transparent'
+                    }}
+                  >
+                    {day.active ? '✓' : '·'}
+                  </span>
+                  <span style={{ fontSize: '0.62rem', color: day.isToday ? '#fbbf24' : '#94a3b8' }}>
+                    {day.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -112,6 +215,65 @@ function Dashboard({ setActiveTab }) {
           </div>
         </div>
       </div>
+
+      {/* Personalized Readiness Roadmap */}
+      {!loading && roadmap.length > 0 && (
+        <div style={{ marginBottom: '2rem' }}>
+          <div className="section-header" style={{ marginBottom: '1rem' }}>
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Target size={20} style={{ color: 'var(--primary)' }} /> Personalized Readiness Roadmap
+            </h2>
+            <p>Recommended next steps tailored from your recent scores and ATS gaps</p>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1rem' }}>
+            {roadmap.map((item) => {
+              const prioColor =
+                item.priority === 'high'
+                  ? '#f87171'
+                  : item.priority === 'medium'
+                    ? '#fbbf24'
+                    : '#34d399';
+              return (
+                <div
+                  key={item.id}
+                  className="admin-card"
+                  style={{
+                    padding: '1.15rem 1.25rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '0.85rem'
+                  }}
+                >
+                  <div>
+                    <span
+                      style={{
+                        fontSize: '0.68rem',
+                        fontWeight: 700,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                        color: prioColor
+                      }}
+                    >
+                      {item.priority} priority
+                    </span>
+                    <h3 style={{ fontSize: '1rem', margin: '0.3rem 0 0.4rem', color: '#f8fafc' }}>{item.title}</h3>
+                    <p style={{ fontSize: '0.83rem', color: 'var(--text-muted)', margin: 0 }}>{item.reason}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setActiveTab(item.targetTab)}
+                    style={{ alignSelf: 'flex-start', fontSize: '0.82rem', padding: '0.45rem 0.85rem' }}
+                  >
+                    {item.actionLabel} <ArrowRight size={14} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Quick Launchers Section */}
       <div className="section-header">

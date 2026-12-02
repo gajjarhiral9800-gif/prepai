@@ -5,6 +5,10 @@ import { Award, Sparkles, CheckCircle2, XCircle, RotateCcw, HelpCircle, Clock, T
 function QuizGenerator() {
   const { apiFetch } = useAuth();
   const [topic, setTopic] = useState('React & Web Development');
+  const [isCustomTopic, setIsCustomTopic] = useState(false);
+  const [customTopic, setCustomTopic] = useState('');
+  const [topicError, setTopicError] = useState('');
+  const [sessionTopic, setSessionTopic] = useState('React & Web Development');
   const [count, setCount] = useState(5);
   const [timedMode, setTimedMode] = useState(false);
   const [durationMinutes, setDurationMinutes] = useState(5);
@@ -44,6 +48,23 @@ function QuizGenerator() {
   };
 
   const handleGenerateQuiz = async () => {
+    setTopicError('');
+    let targetTopic = topic;
+
+    if (isCustomTopic) {
+      const clean = customTopic.trim();
+      if (!clean) {
+        setTopicError('Please enter a custom quiz topic.');
+        return;
+      }
+      if (clean.length < 2 || clean.length > 100 || !/[a-zA-Z]/.test(clean)) {
+        setTopicError('Please enter a valid topic name (at least 2 letters, e.g., Java, Docker, SQL Joins).');
+        return;
+      }
+      targetTopic = clean;
+    }
+
+    setSessionTopic(targetTopic);
     setLoading(true);
     setQuiz([]);
     setUserAnswers({});
@@ -54,7 +75,7 @@ function QuizGenerator() {
     try {
       const data = await apiFetch('/api/ai/quiz/generate', {
         method: 'POST',
-        body: JSON.stringify({ topic, count })
+        body: JSON.stringify({ topic: targetTopic, count })
       });
       setQuiz(data.quiz || []);
       if (timedMode) {
@@ -95,9 +116,9 @@ function QuizGenerator() {
         method: 'POST',
         body: JSON.stringify({
           type: 'quiz',
-          title: `${topic} Technical Quiz`,
+          title: `${sessionTopic} Technical Quiz`,
           score: finalScore,
-          data: { topic, correct, total: quiz.length }
+          data: { topic: sessionTopic, correct, total: quiz.length }
         })
       });
     } catch (err) {
@@ -126,17 +147,63 @@ function QuizGenerator() {
           <div className="form-grid">
             <div className="input-group">
               <label>Quiz Topic</label>
-              <select value={topic} onChange={(e) => setTopic(e.target.value)}>
-                <option value="Graphic Design & Visual Arts">🎨 Graphic Design & Visual Arts</option>
-                <option value="UI/UX Design & Prototyping">✨ UI/UX Design & Prototyping</option>
-                <option value="React & Web Development">⚛️ React & Web Development</option>
-                <option value="Node.js & Backend Architecture">🟢 Node.js & Backend Architecture</option>
-                <option value="System Design & Cloud">☁️ System Design & Cloud</option>
-                <option value="Algorithms & Data Structures">🧠 Algorithms & Data Structures</option>
-                <option value="Database Design & SQL">🗄️ Database Design & SQL</option>
-                <option value="Python & Machine Learning">🐍 Python & Machine Learning</option>
-                <option value="Cybersecurity & Web Security">🛡️ Cybersecurity & Web Security</option>
-              </select>
+              {isCustomTopic ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+                  <div style={{ display: 'flex', gap: '0.5rem' }}>
+                    <input
+                      type="text"
+                      placeholder="e.g. Java Spring Boot, Docker, Operating Systems..."
+                      value={customTopic}
+                      onChange={(e) => {
+                        setCustomTopic(e.target.value);
+                        if (topicError) setTopicError('');
+                      }}
+                      style={{
+                        flex: 1,
+                        borderColor: topicError ? '#ef4444' : undefined
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setIsCustomTopic(false);
+                        setCustomTopic('');
+                        setTopicError('');
+                      }}
+                      style={{ whiteSpace: 'nowrap', padding: '0.5rem 0.75rem', fontSize: '0.82rem' }}
+                    >
+                      Presets
+                    </button>
+                  </div>
+                  {topicError && (
+                    <span style={{ color: '#ef4444', fontSize: '0.8rem' }}>{topicError}</span>
+                  )}
+                </div>
+              ) : (
+                <select
+                  value={topic}
+                  onChange={(e) => {
+                    if (e.target.value === '__custom__') {
+                      setIsCustomTopic(true);
+                      setTopicError('');
+                    } else {
+                      setTopic(e.target.value);
+                    }
+                  }}
+                >
+                  <option value="Graphic Design & Visual Arts">🎨 Graphic Design & Visual Arts</option>
+                  <option value="UI/UX Design & Prototyping">✨ UI/UX Design & Prototyping</option>
+                  <option value="React & Web Development">⚛️ React & Web Development</option>
+                  <option value="Node.js & Backend Architecture">🟢 Node.js & Backend Architecture</option>
+                  <option value="System Design & Cloud">☁️ System Design & Cloud</option>
+                  <option value="Algorithms & Data Structures">🧠 Algorithms & Data Structures</option>
+                  <option value="Database Design & SQL">🗄️ Database Design & SQL</option>
+                  <option value="Python & Machine Learning">🐍 Python & Machine Learning</option>
+                  <option value="Cybersecurity & Web Security">🛡️ Cybersecurity & Web Security</option>
+                  <option value="__custom__">✍️ + Type custom topic manually...</option>
+                </select>
+              )}
             </div>
 
             <div className="input-group">

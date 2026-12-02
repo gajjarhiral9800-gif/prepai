@@ -4,6 +4,7 @@
  */
 
 const MS_PER_DAY = 86400000;
+const DAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function toDateKey(dateInput = new Date()) {
   const date = dateInput instanceof Date ? dateInput : new Date(dateInput);
@@ -28,19 +29,29 @@ export function shiftDateKey(dateKey, deltaDays) {
   return new Date(utc).toISOString().slice(0, 10);
 }
 
+function mergeActiveDates(existingDates, dateKey) {
+  const set = new Set(Array.isArray(existingDates) ? existingDates.filter(Boolean) : []);
+  if (dateKey) set.add(dateKey);
+  return Array.from(set).sort().slice(-60);
+}
+
 /**
- * Compute updated { streakCount, lastActiveDate, changed } when a user is active today.
+ * Compute updated { streakCount, lastActiveDate, activeDates, changed } when a user is active today.
  */
 export function computeUpdatedStreak(user, todayKey = toDateKey()) {
   const prevCount = Number(user?.streakCount) || 0;
   const lastDate = typeof user?.lastActiveDate === 'string' ? user.lastActiveDate : '';
+  const prevActiveDates = Array.isArray(user?.activeDates) ? user.activeDates : [];
+  const nextActiveDates = mergeActiveDates(prevActiveDates, todayKey);
+  const datesChanged = nextActiveDates.length !== prevActiveDates.length || !prevActiveDates.includes(todayKey);
 
   if (lastDate === todayKey) {
     const normalized = Math.max(prevCount, 1);
     return {
       streakCount: normalized,
       lastActiveDate: todayKey,
-      changed: normalized !== prevCount
+      activeDates: nextActiveDates,
+      changed: normalized !== prevCount || datesChanged
     };
   }
 
@@ -50,6 +61,7 @@ export function computeUpdatedStreak(user, todayKey = toDateKey()) {
     return {
       streakCount: prevCount + 1,
       lastActiveDate: todayKey,
+      activeDates: nextActiveDates,
       changed: true
     };
   }
@@ -59,6 +71,7 @@ export function computeUpdatedStreak(user, todayKey = toDateKey()) {
     return {
       streakCount: Math.max(prevCount, 1),
       lastActiveDate: lastDate,
+      activeDates: prevActiveDates,
       changed: false
     };
   }
@@ -67,6 +80,7 @@ export function computeUpdatedStreak(user, todayKey = toDateKey()) {
   return {
     streakCount: 1,
     lastActiveDate: todayKey,
+    activeDates: nextActiveDates,
     changed: true
   };
 }
@@ -109,4 +123,34 @@ export function getActiveStreak(user, sessions = [], todayKey = toDateKey()) {
     cursor = shiftDateKey(cursor, -1);
   }
   return streak;
+}
+
+/**
+ * Build a 7-day activity strip (oldest -> today) for Dashboard visualization.
+ */
+export function getWeeklyActivity(user, sessions = [], todayKey = toDateKey()) {
+  const activeSet = new Set(
+    Array.isArray(user?.activeDates) ? user.activeDates.filter(Boolean) : []
+  );
+  if (user?.lastActiveDate) activeSet.add(user.lastActiveDate);
+  if (Array.isArray(sessions)) {
+    for (const s of sessions) {
+      const k = toDateKey(s?.timestamp);
+      if (k) activeSet.add(k);
+    }
+  }
+
+  const days = [];
+  for (let offset = -6; offset <= 0; offset += 1) {
+    const dateKey = shiftDateKey(todayKey, offset);
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    days.push({
+      date: dateKey,
+      label: offset === 0 ? 'Today' : DAY_LABELS[dayOfWeek],
+      active: activeSet.has(dateKey),
+      isToday: offset === 0
+    });
+  }
+  return days;
 }

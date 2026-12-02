@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { 
   MessageSquare, 
   Volume2, 
+  VolumeX,
   Send, 
   Sparkles, 
   CheckCircle, 
@@ -46,6 +47,8 @@ function MockInterview() {
   const [sessionStarted, setSessionStarted] = useState(false);
   const [saved, setSaved] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState(true);
   const [recognitionInstance, setRecognitionInstance] = useState(null);
   const [copiedIdx, setCopiedIdx] = useState(null);
 
@@ -193,14 +196,47 @@ function MockInterview() {
 
   const currentQ = questions[currentIdx];
 
-  const handleSpeakText = (text) => {
-    if ('speechSynthesis' in window && text) {
+  const stopSpeaking = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.95;
-      window.speechSynthesis.speak(utterance);
     }
+    setIsSpeaking(false);
   };
+
+  const handleSpeakText = (text) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window) || !text) return;
+    if (isSpeaking) {
+      stopSpeaking();
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.96;
+    utterance.onend = () => setIsSpeaking(false);
+    utterance.onerror = () => setIsSpeaking(false);
+    setIsSpeaking(true);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  // Auto-read interview question when AI Voice mode is enabled
+  useEffect(() => {
+    if (sessionStarted && autoSpeak && questions[currentIdx]?.question) {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(questions[currentIdx].question);
+        utterance.rate = 0.96;
+        utterance.onend = () => setIsSpeaking(false);
+        utterance.onerror = () => setIsSpeaking(false);
+        setIsSpeaking(true);
+        window.speechSynthesis.speak(utterance);
+      }
+    }
+    return () => {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [sessionStarted, autoSpeak, currentIdx, questions]);
 
   const handleEvaluateAnswer = async () => {
     const ans = (answers[currentIdx] || '').trim();
@@ -462,13 +498,29 @@ function MockInterview() {
                 {level} • {type}
               </span>
             </div>
-            <button 
-              className="btn-secondary" 
-              onClick={() => setSessionStarted(false)} 
-              style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem' }}
-            >
-              <RefreshCw size={14} /> Change Role / Restart
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  const next = !autoSpeak;
+                  setAutoSpeak(next);
+                  if (!next) stopSpeaking();
+                }}
+                style={{ padding: '0.4rem 0.75rem', fontSize: '0.8rem' }}
+                title="Automatically read each question aloud"
+              >
+                {autoSpeak ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                {autoSpeak ? 'AI Voice: On' : 'AI Voice: Off'}
+              </button>
+              <button 
+                className="btn-secondary" 
+                onClick={() => { stopSpeaking(); setSessionStarted(false); }} 
+                style={{ padding: '0.4rem 0.85rem', fontSize: '0.82rem' }}
+              >
+                <RefreshCw size={14} /> Change Role / Restart
+              </button>
+            </div>
           </div>
 
           <div className="interview-nav">
@@ -496,8 +548,13 @@ function MockInterview() {
             <div className="question-card">
               <div className="question-header">
                 <span className="category-tag">{currentQ.category || 'Technical Question'}</span>
-                <button className="btn-audio" onClick={() => handleSpeakText(currentQ.question)} title="Listen to question audio">
-                  <Volume2 size={18} /> Listen to Question
+                <button
+                  className="btn-audio"
+                  onClick={() => handleSpeakText(currentQ.question)}
+                  title={isSpeaking ? 'Stop AI voice' : 'Listen to question audio'}
+                >
+                  {isSpeaking ? <VolumeX size={18} /> : <Volume2 size={18} />}
+                  {isSpeaking ? 'Stop Audio' : 'Listen to Question'}
                 </button>
               </div>
 
@@ -677,7 +734,18 @@ function MockInterview() {
                   )}
 
                   {/* Overall Feedback */}
-                  <p className="eval-feedback">{currentEval.feedback}</p>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.75rem', flexWrap: 'wrap' }}>
+                    <p className="eval-feedback" style={{ flex: 1, marginBottom: 0 }}>{currentEval.feedback}</p>
+                    <button
+                      type="button"
+                      className="btn-audio"
+                      onClick={() => handleSpeakText(`Score ${currentEval.score} out of 100. ${currentEval.feedback}`)}
+                      style={{ flexShrink: 0 }}
+                    >
+                      {isSpeaking ? <VolumeX size={16} /> : <Volume2 size={16} />}
+                      {isSpeaking ? 'Stop' : 'Read Feedback'}
+                    </button>
+                  </div>
 
                   {/* Strengths & Improvements Grid */}
                   <div className="eval-grid">

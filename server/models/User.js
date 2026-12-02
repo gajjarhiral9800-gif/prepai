@@ -8,6 +8,7 @@ const userSchema = new mongoose.Schema({
   apiKey: { type: String, default: '' },
   streakCount: { type: Number, default: 0 },
   lastActiveDate: { type: String, default: '' },
+  activeDates: { type: [String], default: [] },
   createdAt: { type: Date, default: Date.now }
 });
 

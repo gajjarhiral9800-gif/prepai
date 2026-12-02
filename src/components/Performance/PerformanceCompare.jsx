@@ -459,6 +459,7 @@ function PerformanceCompare({ setActiveTab }) {
                     <th>Quizzes Completed</th>
                     <th>Mock Interviews</th>
                     <th>Total Exams</th>
+                    <th>Streak</th>
                     <th>Overall Score</th>
                     <th>Achievement Badge</th>
                   </tr>
@@ -466,7 +467,7 @@ function PerformanceCompare({ setActiveTab }) {
                 <tbody>
                   {filteredLeaderboard.length === 0 ? (
                     <tr>
-                      <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                      <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                         No candidates match your search filter.
                       </td>
                     </tr>
@@ -537,6 +538,11 @@ function PerformanceCompare({ setActiveTab }) {
                           <td>{item.totalInterviews}</td>
                           <td>
                             <strong>{item.totalExams}</strong>
+                          </td>
+                          <td>
+                            <span style={{ color: (item.practiceStreak || 0) > 0 ? '#fbbf24' : 'var(--text-muted)', fontWeight: 600 }}>
+                              🔥 {item.practiceStreak || 0}d
+                            </span>
                           </td>
                           <td>
                             <strong 

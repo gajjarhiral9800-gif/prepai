@@ -15,16 +15,14 @@ import {
   Award, 
   FileText, 
   Eye,
-  Server,
-  Database,
   CheckCircle2,
-  Clock,
-  Sparkles,
+  Megaphone,
+  Plus,
   X
 } from 'lucide-react';
 
 function AdminPanel() {
-  const { apiFetch } = useAuth();
+  const { apiFetch, resolveApiUrl } = useAuth();
   const [activeTab, setActiveTab] = useState('analytics');
 
   // Analytics state
@@ -47,6 +45,12 @@ function AdminPanel() {
   const [resFile, setResFile] = useState(null);
   const [uploadingRes, setUploadingRes] = useState(false);
 
+  // Announcements state
+  const [announcements, setAnnouncements] = useState([]);
+  const [annTitle, setAnnTitle] = useState('');
+  const [annMessage, setAnnMessage] = useState('');
+  const [annType, setAnnType] = useState('info');
+
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
@@ -68,6 +72,9 @@ function AdminPanel() {
       } else if (activeTab === 'resources') {
         const resRes = await apiFetch('/api/admin/resources');
         setResources(resRes.resources || []);
+      } else if (activeTab === 'announcements') {
+        const annRes = await apiFetch('/api/admin/announcements');
+        setAnnouncements(annRes.announcements || []);
       }
     } catch (err) {
       console.error('Admin fetch error:', err);
@@ -146,6 +153,68 @@ function AdminPanel() {
     } catch (err) { alert(err.message); }
   };
 
+  // Publish / Delete Announcements
+  const handleCreateAnnouncement = async (e) => {
+    e.preventDefault();
+    if (!annTitle.trim() || !annMessage.trim()) return;
+    try {
+      const data = await apiFetch('/api/admin/announcements', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: annTitle.trim(),
+          message: annMessage.trim(),
+          type: annType
+        })
+      });
+      setAnnouncements(prev => [data.announcement, ...prev]);
+      setAnnTitle('');
+      setAnnMessage('');
+      setAnnType('info');
+      setMsg({ type: 'success', text: 'Announcement published to all Student Dashboards.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: err.message || 'Failed to publish announcement' });
+    }
+  };
+
+  const handleDeleteAnnouncement = async (id) => {
+    if (!window.confirm('Remove this announcement?')) return;
+    try {
+      await apiFetch(`/api/admin/announcements/${id}`, { method: 'DELETE' });
+      setAnnouncements(prev => prev.filter(a => (a.id || a._id) !== id));
+      setMsg({ type: 'success', text: 'Announcement removed.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: err.message || 'Failed to delete announcement' });
+    }
+  };
+
+  // Export student directory report as CSV
+  const handleExportCsv = () => {
+    const escapeCsv = (val) => {
+      const str = String(val ?? '');
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+    const headers = ['Name', 'Email', 'Role', 'Registered Date', 'Completed Sessions', 'Avg Score (%)', 'Streak (Days)'];
+    const rows = filteredUsers.map((u) => [
+      escapeCsv(u.name || ''),
+      escapeCsv(u.email || ''),
+      escapeCsv(u.email === 'hiral2005gajjar@gmail.com' ? 'ADMIN' : 'STUDENT'),
+      escapeCsv(u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'Active'),
+      escapeCsv(u.sessionsCount || 0),
+      escapeCsv(u.avgScore || 0),
+      escapeCsv(u.streak || 0)
+    ]);
+    const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', `prepai-students-report-${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
   const filteredUsers = users.filter(u => 
     (u.name && u.name.toLowerCase().includes(searchQuery.toLowerCase())) || 
     (u.email && u.email.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -206,6 +275,14 @@ function AdminPanel() {
         >
           <FolderPlus size={16} /> Upload Study Materials
           <span className="admin-tab-count">{resources.length}</span>
+        </button>
+
+        <button
+          className={`admin-nav-item ${activeTab === 'announcements' ? 'active' : ''}`}
+          onClick={() => setActiveTab('announcements')}
+        >
+          <Megaphone size={16} /> Announcements
+          <span className="admin-tab-count">{announcements.length}</span>
         </button>
       </div>
 
@@ -275,29 +352,37 @@ function AdminPanel() {
                 </p>
               </div>
               <span className="badge-pill" style={{ background: 'rgba(16, 185, 129, 0.15)', borderColor: 'rgba(16, 185, 129, 0.3)', color: '#34d399' }}>
-                🟢 Healthy (Port 5000)
+                🟢 {analytics?.systemHealth?.status === 'online' ? 'System Online' : 'Checking...'}
               </span>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem', marginTop: '1rem' }}>
               <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Root Administrator</span>
-                <strong style={{ fontSize: '0.92rem', color: '#fca5a5' }}>hiral2005gajjar@gmail.com</strong>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Database Mode</span>
+                <strong style={{ fontSize: '0.92rem', color: analytics?.systemHealth?.isMongoConnected ? '#34d399' : '#fbbf24' }}>
+                  {analytics?.systemHealth?.databaseMode || 'Checking...'}
+                </strong>
               </div>
 
               <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Database Driver</span>
-                <strong style={{ fontSize: '0.92rem', color: '#a78bfa' }}>MongoDB + JSON Redundancy</strong>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Study PDF Storage</span>
+                <strong style={{ fontSize: '0.92rem', color: '#a78bfa' }}>
+                  {analytics?.systemHealth?.storageMode || 'Checking...'}
+                </strong>
               </div>
 
               <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Authentication Protocol</span>
-                <strong style={{ fontSize: '0.92rem', color: '#38bdf8' }}>JWT + Gmail SMTP OTP</strong>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>AI Generation Engine</span>
+                <strong style={{ fontSize: '0.92rem', color: '#38bdf8' }}>
+                  {analytics?.systemHealth?.aiEngine || 'Checking...'}
+                </strong>
               </div>
 
               <div style={{ background: 'rgba(255, 255, 255, 0.03)', padding: '1rem', borderRadius: '12px', border: '1px solid rgba(255, 255, 255, 0.06)' }}>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>Study Library Proxy</span>
-                <strong style={{ fontSize: '0.92rem', color: '#34d399' }}>Direct Streaming & Downloads</strong>
+                <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', display: 'block', marginBottom: '0.25rem' }}>OTP Email Service</span>
+                <strong style={{ fontSize: '0.92rem', color: '#34d399' }}>
+                  {analytics?.systemHealth?.emailService || 'Checking...'}
+                </strong>
               </div>
             </div>
           </div>
@@ -314,14 +399,26 @@ function AdminPanel() {
                 View student accounts, performance metrics, and manage user access.
               </p>
             </div>
-            <div className="input-wrapper" style={{ width: '300px' }}>
-              <Search className="input-icon" size={16} />
-              <input
-                type="text"
-                placeholder="Search by student name or email..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+              <div className="input-wrapper" style={{ width: '280px' }}>
+                <Search className="input-icon" size={16} />
+                <input
+                  type="text"
+                  placeholder="Search by student name or email..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleExportCsv}
+                disabled={filteredUsers.length === 0}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', whiteSpace: 'nowrap' }}
+                title="Download student directory & scores as CSV"
+              >
+                <Download size={15} /> Export CSV
+              </button>
             </div>
           </div>
 
@@ -334,6 +431,7 @@ function AdminPanel() {
                   <th>Account Role</th>
                   <th>Registration Date</th>
                   <th>Completed Sessions</th>
+                  <th>Streak</th>
                   <th>Avg Score</th>
                   <th>Action</th>
                 </tr>
@@ -341,7 +439,7 @@ function AdminPanel() {
               <tbody>
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan="7" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                    <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                       No users match your search criteria.
                     </td>
                   </tr>
@@ -361,6 +459,11 @@ function AdminPanel() {
                         {u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'Active'}
                       </td>
                       <td>{u.sessionsCount || 0}</td>
+                      <td>
+                        <span style={{ color: (u.streak || 0) > 0 ? '#fbbf24' : 'var(--text-muted)', fontWeight: 600 }}>
+                          🔥 {u.streak || 0}d
+                        </span>
+                      </td>
                       <td>
                         <strong className="text-cyan">{u.avgScore || 0}%</strong>
                       </td>
@@ -603,7 +706,7 @@ function AdminPanel() {
 
                     <div style={{ display: 'flex', gap: '0.4rem', flexShrink: 0 }}>
                       <a 
-                        href={r.fileUrl} 
+                        href={resolveApiUrl(r.fileUrl)} 
                         target="_blank" 
                         rel="noreferrer" 
                         className="btn-secondary" 
@@ -613,7 +716,7 @@ function AdminPanel() {
                         <Eye size={13} /> View
                       </a>
                       <a 
-                        href={`/api/resources/${r.id || r._id}/download`} 
+                        href={resolveApiUrl(`/api/resources/${r.id || r._id}/download`)} 
                         download={r.fileName}
                         className="btn-secondary" 
                         style={{ padding: '0.35rem 0.65rem', fontSize: '0.8rem', textDecoration: 'none' }}
@@ -629,6 +732,113 @@ function AdminPanel() {
                         <Trash2 size={13} />
                       </button>
                     </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: PLATFORM ANNOUNCEMENTS */}
+      {activeTab === 'announcements' && (
+        <div className="admin-two-col-grid">
+          <div className="admin-card">
+            <h2>Broadcast Student Notice</h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+              Publish announcements, placement drive alerts, or study updates directly to all Student Dashboards.
+            </p>
+
+            <form onSubmit={handleCreateAnnouncement}>
+              <div className="input-group">
+                <label>Announcement Title *</label>
+                <input
+                  type="text"
+                  placeholder="e.g. New System Design Cheatsheet Uploaded"
+                  value={annTitle}
+                  onChange={(e) => setAnnTitle(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="input-group" style={{ marginTop: '1rem' }}>
+                <label>Notice Type</label>
+                <select value={annType} onChange={(e) => setAnnType(e.target.value)}>
+                  <option value="info">📢 General Notice</option>
+                  <option value="important">🚨 Important Alert</option>
+                  <option value="event">📅 Upcoming Event / Drive</option>
+                </select>
+              </div>
+
+              <div className="input-group" style={{ marginTop: '1rem' }}>
+                <label>Message *</label>
+                <textarea
+                  rows="3"
+                  placeholder="Write your announcement message for students..."
+                  value={annMessage}
+                  onChange={(e) => setAnnMessage(e.target.value)}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '0.75rem',
+                    borderRadius: '10px',
+                    background: 'var(--bg-input)',
+                    border: '1px solid var(--border-color)',
+                    color: 'var(--text-main)',
+                    fontSize: '0.9rem',
+                    resize: 'vertical'
+                  }}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn-primary"
+                style={{ width: '100%', marginTop: '1.5rem', justifyContent: 'center' }}
+              >
+                <Plus size={16} /> Publish Announcement
+              </button>
+            </form>
+          </div>
+
+          <div className="admin-card">
+            <div className="admin-card-header">
+              <div>
+                <h2>Live Student Announcements ({announcements.length})</h2>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                  Active notices visible on student dashboards.
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              {announcements.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
+                  <Megaphone size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />
+                  <p>No announcements published yet. Create your first notice using the form.</p>
+                </div>
+              ) : (
+                announcements.map((a) => (
+                  <div key={a.id || a._id} className="admin-item-card">
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem' }}>
+                        <span className="category-tag" style={{ fontSize: '0.7rem', padding: '0.15rem 0.5rem', textTransform: 'uppercase' }}>
+                          {a.type || 'info'}
+                        </span>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                          {a.createdAt ? new Date(a.createdAt).toLocaleDateString() : 'Today'}
+                        </span>
+                      </div>
+                      <div className="admin-item-title">{a.title}</div>
+                      <div className="admin-item-meta">{a.message}</div>
+                    </div>
+                    <button
+                      className="btn-action-delete"
+                      onClick={() => handleDeleteAnnouncement(a.id || a._id)}
+                      title="Delete Announcement"
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 ))
               )}

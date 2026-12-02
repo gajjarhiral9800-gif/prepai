@@ -8,7 +8,15 @@ import React, {
 
 const AuthContext = createContext();
 
-export const API_URL = 'https://prepai-2nwb.onrender.com';
+export const API_URL =
+  import.meta.env.VITE_API_URL ??
+  (import.meta.env.DEV ? '' : 'https://prepai-2nwb.onrender.com');
+
+export function resolveApiUrl(path) {
+  if (!path) return '';
+  if (path.startsWith('http')) return path;
+  return `${API_URL}${path.startsWith('/') ? '' : '/'}${path}`;
+}
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -35,9 +43,7 @@ export const AuthProvider = ({ children }) => {
       headers.Authorization = `Bearer ${currentToken}`;
     }
 
-    const fullUrl = url.startsWith('http')
-      ? url
-      : `${API_URL}${url.startsWith('/') ? '' : '/'}${url}`;
+    const fullUrl = resolveApiUrl(url);
 
     const res = await fetch(fullUrl, {
       ...options,
@@ -211,6 +217,7 @@ export const AuthProvider = ({ children }) => {
         logout,
         apiFetch,
         API_URL,
+        resolveApiUrl,
       }}
     >
       {children}

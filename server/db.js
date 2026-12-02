@@ -6,7 +6,9 @@ import { fileURLToPath } from 'url';
 import { User } from './models/User.js';
 import { Session } from './models/Session.js';
 import { Resource } from './models/Resource.js';
-import { computeUpdatedStreak, toDateKey } from './utils/streak.js';
+import { Announcement } from './models/Announcement.js';
+import { Note } from './models/Note.js';
+import { computeUpdatedStreak, getActiveStreak, toDateKey } from './utils/streak.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,6 +16,7 @@ const DATA_DIR = path.join(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'db.json');
 
 let isMongoConnected = false;
+let gridFsBucket = null;
 
 // Auto-seed Admin Account (hiral2005gajjar@gmail.com / Admin@123)
 async function seedAdminUser() {
@@ -75,6 +78,9 @@ export const dbReady = (async () => {
     });
 
     isMongoConnected = true;
+    gridFsBucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
+      bucketName: 'studyResources'
+    });
     console.log('MongoDB Atlas connected successfully');
 
     await seedAdminUser();
@@ -95,7 +101,7 @@ if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
 
-const initialData = { users: [], sessions: [], subjects: [], resources: [], categories: [] };
+const initialData = { users: [], sessions: [], resources: [], announcements: [], notes: [] };
 
 function readJsonDb() {
   try {
@@ -108,9 +114,9 @@ function readJsonDb() {
     return {
       users: parsed.users || [],
       sessions: parsed.sessions || [],
-      subjects: parsed.subjects || [],
       resources: parsed.resources || [],
-      categories: parsed.categories || []
+      announcements: parsed.announcements || [],
+      notes: parsed.notes || []
     };
   } catch (err) {
     return initialData;
@@ -165,7 +171,8 @@ export const db = {
           role: userObj.role || 'student',
           apiKey: userObj.apiKey || '',
           streakCount: 0,
-          lastActiveDate: ''
+          lastActiveDate: '',
+          activeDates: []
         });
         const obj = newUser.toObject();
         obj.id = obj._id.toString();
@@ -180,6 +187,7 @@ export const db = {
       apiKey: '',
       streakCount: 0,
       lastActiveDate: '',
+      activeDates: [],
       ...userObj
     };
     data.users.push(newUser);
@@ -224,7 +232,11 @@ export const db = {
           if (next.changed) {
             const updated = await User.findByIdAndUpdate(
               userId,
-              { streakCount: next.streakCount, lastActiveDate: next.lastActiveDate },
+              {
+                streakCount: next.streakCount,
+                lastActiveDate: next.lastActiveDate,
+                activeDates: next.activeDates
+              },
               { new: true }
             ).lean();
             if (updated) {
@@ -247,6 +259,7 @@ export const db = {
       if (next.changed) {
         data.users[idx].streakCount = next.streakCount;
         data.users[idx].lastActiveDate = next.lastActiveDate;
+        data.users[idx].activeDates = next.activeDates;
         writeJsonDb(data);
       }
       return data.users[idx];
@@ -380,7 +393,8 @@ export const db = {
         role: u.role || 'student',
         createdAt: u.createdAt,
         sessionsCount: uSessions.length,
-        avgScore
+        avgScore,
+        streak: getActiveStreak(u, uSessions)
       };
     });
   },
@@ -400,6 +414,41 @@ export const db = {
     return true;
   },
 
+  // System telemetry
+  isMongoConnected: () => isMongoConnected,
+
+  // GridFS file storage for Study Hub PDFs
+  saveResourceFile: async ({ buffer, filename, contentType }) => {
+    if (!isMongoConnected || !gridFsBucket) return null;
+    return new Promise((resolve, reject) => {
+      const uploadStream = gridFsBucket.openUploadStream(filename, {
+        contentType: contentType || 'application/pdf'
+      });
+      uploadStream.on('finish', () => resolve(uploadStream.id.toString()));
+      uploadStream.on('error', reject);
+      uploadStream.end(buffer);
+    });
+  },
+  openResourceStream: (gridFsId) => {
+    if (!isMongoConnected || !gridFsBucket || !gridFsId) return null;
+    try {
+      const objectId = new mongoose.Types.ObjectId(gridFsId);
+      return gridFsBucket.openDownloadStream(objectId);
+    } catch (e) {
+      return null;
+    }
+  },
+  deleteResourceFile: async (gridFsId) => {
+    if (!isMongoConnected || !gridFsBucket || !gridFsId) return false;
+    try {
+      const objectId = new mongoose.Types.ObjectId(gridFsId);
+      await gridFsBucket.delete(objectId);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
   // Resources
   getResources: async () => {
     if (isMongoConnected) {
@@ -408,7 +457,7 @@ export const db = {
         return resList.map(r => ({ ...r, id: r._id.toString() }));
       } catch (e) {}
     }
-    return readJsonDb().resources;
+    return [...(readJsonDb().resources || [])].reverse();
   },
   getResourceById: async (id) => {
     if (isMongoConnected) {
@@ -424,8 +473,14 @@ export const db = {
     if (isMongoConnected) {
       try {
         const resObj = await Resource.create(obj);
-        return { ...resObj.toObject(), id: resObj._id.toString() };
-      } catch (e) {}
+        const created = { ...resObj.toObject(), id: resObj._id.toString() };
+        if (created.gridFsId) {
+          const streamUrl = `/api/resources/${created.id}/download?inline=1`;
+          await Resource.findByIdAndUpdate(created.id, { fileUrl: streamUrl });
+          created.fileUrl = streamUrl;
+        }
+        return created;
+      } catch (e) { console.error('Mongo createResource error:', e); }
     }
     const data = readJsonDb();
     const newRes = { id: 'res_' + Date.now(), uploadedAt: new Date().toISOString(), ...obj };
@@ -441,5 +496,85 @@ export const db = {
     data.resources = data.resources.filter(r => r.id !== id && r._id !== id);
     writeJsonDb(data);
     return true;
+  },
+
+  // Announcements
+  getAnnouncements: async () => {
+    if (isMongoConnected) {
+      try {
+        const list = await Announcement.find().sort({ createdAt: -1 }).lean();
+        return list.map(a => ({ ...a, id: a._id.toString() }));
+      } catch (e) {}
+    }
+    return [...(readJsonDb().announcements || [])].reverse();
+  },
+  createAnnouncement: async (obj) => {
+    if (isMongoConnected) {
+      try {
+        const created = await Announcement.create(obj);
+        return { ...created.toObject(), id: created._id.toString() };
+      } catch (e) {}
+    }
+    const data = readJsonDb();
+    const newAnn = { id: 'ann_' + Date.now(), createdAt: new Date().toISOString(), ...obj };
+    data.announcements.push(newAnn);
+    writeJsonDb(data);
+    return newAnn;
+  },
+  deleteAnnouncement: async (id) => {
+    if (isMongoConnected) {
+      try { await Announcement.findByIdAndDelete(id); return true; } catch (e) {}
+    }
+    const data = readJsonDb();
+    data.announcements = (data.announcements || []).filter(a => a.id !== id && a._id !== id);
+    writeJsonDb(data);
+    return true;
+  },
+
+  // Student Study Hub Notes
+  getUserNote: async (userId, resourceId) => {
+    if (!userId || !resourceId) return '';
+    if (isMongoConnected) {
+      try {
+        const note = await Note.findOne({ userId, resourceId }).lean();
+        return note ? note.content || '' : '';
+      } catch (e) {}
+    }
+    const data = readJsonDb();
+    const found = (data.notes || []).find(
+      n => n.userId === userId && n.resourceId === resourceId
+    );
+    return found ? found.content || '' : '';
+  },
+  saveUserNote: async (userId, resourceId, content) => {
+    if (!userId || !resourceId) return '';
+    const cleanContent = typeof content === 'string' ? content : '';
+    if (isMongoConnected) {
+      try {
+        const saved = await Note.findOneAndUpdate(
+          { userId, resourceId },
+          { content: cleanContent, updatedAt: new Date() },
+          { upsert: true, new: true }
+        ).lean();
+        return saved ? saved.content : cleanContent;
+      } catch (e) {}
+    }
+    const data = readJsonDb();
+    if (!Array.isArray(data.notes)) data.notes = [];
+    const idx = data.notes.findIndex(n => n.userId === userId && n.resourceId === resourceId);
+    if (idx !== -1) {
+      data.notes[idx].content = cleanContent;
+      data.notes[idx].updatedAt = new Date().toISOString();
+    } else {
+      data.notes.push({
+        id: 'note_' + Date.now(),
+        userId,
+        resourceId,
+        content: cleanContent,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    writeJsonDb(data);
+    return cleanContent;
   }
 };
