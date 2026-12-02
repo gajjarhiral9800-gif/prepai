@@ -230,41 +230,4 @@ router.delete('/resources/:id', async (req, res) => {
   }
 });
 
-// 5. Question Categories Management
-router.get('/categories', async (req, res) => {
-  try {
-    const categories = await db.getQuestionCategories();
-    res.json({ categories });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to fetch categories' });
-  }
-});
-
-router.post('/categories', async (req, res) => {
-  try {
-    const { name, description, targetRole, type } = req.body;
-    if (!name || !name.trim()) {
-      return res.status(400).json({ error: 'Category name is required' });
-    }
-    const created = await db.createQuestionCategory({
-      name: name.trim(),
-      description: description || '',
-      targetRole: targetRole || 'General',
-      type: type || 'all'
-    });
-    res.status(201).json({ message: 'Category created successfully', category: created });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to create category' });
-  }
-});
-
-router.delete('/categories/:id', async (req, res) => {
-  try {
-    await db.deleteQuestionCategory(req.params.id);
-    res.json({ message: 'Category deleted' });
-  } catch (err) {
-    res.status(500).json({ error: 'Failed to delete category' });
-  }
-});
-
 export default router;

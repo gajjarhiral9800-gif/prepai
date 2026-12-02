@@ -6,7 +6,6 @@ import { fileURLToPath } from 'url';
 import { User } from './models/User.js';
 import { Session } from './models/Session.js';
 import { Resource } from './models/Resource.js';
-import { QuestionCategory } from './models/QuestionCategory.js';
 import { computeUpdatedStreak, toDateKey } from './utils/streak.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -440,39 +439,6 @@ export const db = {
     }
     const data = readJsonDb();
     data.resources = data.resources.filter(r => r.id !== id && r._id !== id);
-    writeJsonDb(data);
-    return true;
-  },
-
-  // Categories
-  getQuestionCategories: async () => {
-    if (isMongoConnected) {
-      try {
-        const cats = await QuestionCategory.find().lean();
-        return cats.map(c => ({ ...c, id: c._id.toString() }));
-      } catch (e) {}
-    }
-    return readJsonDb().categories;
-  },
-  createQuestionCategory: async (obj) => {
-    if (isMongoConnected) {
-      try {
-        const cat = await QuestionCategory.create(obj);
-        return { ...cat.toObject(), id: cat._id.toString() };
-      } catch (e) {}
-    }
-    const data = readJsonDb();
-    const newCat = { id: 'cat_' + Date.now(), ...obj };
-    data.categories.push(newCat);
-    writeJsonDb(data);
-    return newCat;
-  },
-  deleteQuestionCategory: async (id) => {
-    if (isMongoConnected) {
-      try { await QuestionCategory.findByIdAndDelete(id); return true; } catch (e) {}
-    }
-    const data = readJsonDb();
-    data.categories = data.categories.filter(c => c.id !== id);
     writeJsonDb(data);
     return true;
   }

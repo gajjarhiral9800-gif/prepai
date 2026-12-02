@@ -6,10 +6,8 @@ import {
   Users, 
   BookOpen, 
   FolderPlus, 
-  Tag, 
   TrendingUp, 
   Trash2, 
-  Plus, 
   Upload, 
   Download, 
   Search, 
@@ -49,12 +47,6 @@ function AdminPanel() {
   const [resFile, setResFile] = useState(null);
   const [uploadingRes, setUploadingRes] = useState(false);
 
-  // Categories state
-  const [categories, setCategories] = useState([]);
-  const [catName, setCatName] = useState('');
-  const [catDesc, setCatDesc] = useState('');
-  const [catRole, setCatRole] = useState('General');
-
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
 
@@ -76,9 +68,6 @@ function AdminPanel() {
       } else if (activeTab === 'resources') {
         const resRes = await apiFetch('/api/admin/resources');
         setResources(resRes.resources || []);
-      } else if (activeTab === 'categories') {
-        const res = await apiFetch('/api/admin/categories');
-        setCategories(res.categories || []);
       }
     } catch (err) {
       console.error('Admin fetch error:', err);
@@ -157,36 +146,6 @@ function AdminPanel() {
     } catch (err) { alert(err.message); }
   };
 
-  // Add Question Category
-  const handleCreateCategory = async (e) => {
-    e.preventDefault();
-    if (!catName.trim()) return;
-    try {
-      const res = await apiFetch('/api/admin/categories', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: catName,
-          description: catDesc,
-          targetRole: catRole,
-          type: 'all'
-        })
-      });
-      setCategories(prev => [...prev, res.category]);
-      setCatName('');
-      setCatDesc('');
-      setMsg({ type: 'success', text: `Category "${res.category?.name}" created successfully.` });
-    } catch (err) { setMsg({ type: 'error', text: err.message }); }
-  };
-
-  const handleDeleteCategory = async (id) => {
-    if (!window.confirm('Delete this question category?')) return;
-    try {
-      await apiFetch(`/api/admin/categories/${id}`, { method: 'DELETE' });
-      setCategories(prev => prev.filter(c => c.id !== id));
-      setMsg({ type: 'success', text: 'Category deleted.' });
-    } catch (err) { alert(err.message); }
-  };
-
   const filteredUsers = users.filter(u => 
     (u.name && u.name.toLowerCase().includes(searchQuery.toLowerCase())) || 
     (u.email && u.email.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -201,8 +160,7 @@ function AdminPanel() {
         </div>
         <h1>PrepAI Administration & Control Center</h1>
         <p>
-          Oversee platform health, inspect student directory, upload verified study guides directly into the Student Study Hub, 
-          and configure technical question categories.
+          Oversee platform health, inspect student directory, and upload verified study guides directly into the Student Study Hub.
         </p>
 
         <div className="admin-stats-strip">
@@ -248,14 +206,6 @@ function AdminPanel() {
         >
           <FolderPlus size={16} /> Upload Study Materials
           <span className="admin-tab-count">{resources.length}</span>
-        </button>
-
-        <button
-          className={`admin-nav-item ${activeTab === 'categories' ? 'active' : ''}`}
-          onClick={() => setActiveTab('categories')}
-        >
-          <Tag size={16} /> Question Categories
-          <span className="admin-tab-count">{categories.length}</span>
         </button>
       </div>
 
@@ -679,89 +629,6 @@ function AdminPanel() {
                         <Trash2 size={13} />
                       </button>
                     </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 5: QUESTION CATEGORIES */}
-      {activeTab === 'categories' && (
-        <div className="admin-two-col-grid">
-          {/* Form Card */}
-          <div className="admin-card">
-            <h2>Add Question Category</h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
-              Create categories for interview questions and behavioral evaluation rubrics.
-            </p>
-
-            <form onSubmit={handleCreateCategory}>
-              <div className="input-group">
-                <label>Category Name *</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Behavioral STAR Method Rubrics"
-                  value={catName}
-                  onChange={(e) => setCatName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="input-group" style={{ marginTop: '1rem' }}>
-                <label>Target Role / Career Focus</label>
-                <input
-                  type="text"
-                  placeholder="e.g. All Software Engineers, Product Managers"
-                  value={catRole}
-                  onChange={(e) => setCatRole(e.target.value)}
-                />
-              </div>
-
-              <button 
-                type="submit" 
-                className="btn-primary" 
-                style={{ width: '100%', marginTop: '1.5rem', justifyContent: 'center' }}
-              >
-                <Plus size={16} /> Save Question Category
-              </button>
-            </form>
-          </div>
-
-          {/* List Card */}
-          <div className="admin-card">
-            <div className="admin-card-header">
-              <div>
-                <h2>Question Categories ({categories.length})</h2>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Available categories used in AI interview evaluation prompts.
-                </p>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {categories.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
-                  <Tag size={36} style={{ margin: '0 auto 0.75rem', opacity: 0.5 }} />
-                  <p>No custom question categories created yet. Add one using the form.</p>
-                </div>
-              ) : (
-                categories.map(c => (
-                  <div key={c.id || c._id} className="admin-item-card">
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="admin-item-title">{c.name}</div>
-                      <div className="admin-item-meta">
-                        Target Role: <strong>{c.targetRole || 'All Roles'}</strong>
-                      </div>
-                    </div>
-                    <button 
-                      className="btn-action-delete" 
-                      onClick={() => handleDeleteCategory(c.id || c._id)}
-                      title="Delete Category"
-                    >
-                      <Trash2 size={13} />
-                    </button>
                   </div>
                 ))
               )}
