@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 
 function AdminPanel() {
-  const { apiFetch, resolveApiUrl } = useAuth();
+  const { user, apiFetch, resolveApiUrl } = useAuth();
   const [activeTab, setActiveTab] = useState('analytics');
 
   // Analytics state
@@ -219,6 +219,20 @@ function AdminPanel() {
     (u.name && u.name.toLowerCase().includes(searchQuery.toLowerCase())) || 
     (u.email && u.email.toLowerCase().includes(searchQuery.toLowerCase()))
   );
+
+  if (!user || user.role !== 'admin') {
+    return (
+      <div className="module-container" style={{ maxWidth: '540px', margin: '3rem auto', textAlign: 'center' }}>
+        <div className="admin-card">
+          <ShieldCheck size={40} style={{ color: '#ef4444', margin: '0 auto 0.75rem' }} />
+          <h2>Administrator Access Required</h2>
+          <p style={{ color: 'var(--text-muted)' }}>
+            You do not have permission to view this page. Please sign in with an administrator account.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="module-container admin-wrapper">

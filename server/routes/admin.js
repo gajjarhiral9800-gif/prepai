@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { authMiddleware } from '../middleware/auth.js';
 import { adminMiddleware } from '../middleware/admin.js';
 import { db } from '../db.js';
+import { isAdminEmail } from '../utils/adminConfig.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -70,6 +71,10 @@ router.get('/users', async (req, res) => {
 router.delete('/users/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const targetUser = await db.findUserById(id);
+    if (targetUser && isAdminEmail(targetUser.email)) {
+      return res.status(403).json({ error: 'Cannot delete the root administrator account.' });
+    }
     await db.deleteUser(id);
     res.json({ message: 'User account deleted successfully' });
   } catch (err) {

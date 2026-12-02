@@ -88,7 +88,7 @@ function MainApp() {
     );
   }
 
-  const isAdmin = user.role === 'admin';
+  const isAdmin = Boolean(token && user && user.role === 'admin');
 
   return (
     <div className="app-shell">

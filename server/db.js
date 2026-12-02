@@ -9,6 +9,7 @@ import { Resource } from './models/Resource.js';
 import { Announcement } from './models/Announcement.js';
 import { Note } from './models/Note.js';
 import { computeUpdatedStreak, getActiveStreak, toDateKey } from './utils/streak.js';
+import { ADMIN_EMAIL } from './utils/adminConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,17 +19,18 @@ const DATA_FILE = path.join(DATA_DIR, 'db.json');
 let isMongoConnected = false;
 let gridFsBucket = null;
 
-// Auto-seed Admin Account (hiral2005gajjar@gmail.com / Admin@123)
+// Auto-seed Root Admin Account if missing
 async function seedAdminUser() {
   try {
-    const adminEmail = 'hiral2005gajjar@gmail.com';
+    const adminEmail = ADMIN_EMAIL;
+    const defaultAdminPassword = process.env.ADMIN_PASSWORD || 'Admin@123';
     const existingAdmin = isMongoConnected 
       ? await User.findOne({ email: adminEmail })
       : readJsonDb().users.find(u => u.email.toLowerCase() === adminEmail);
 
     if (!existingAdmin) {
       const salt = await bcrypt.genSalt(10);
-      const passwordHash = await bcrypt.hash('Admin@123', salt);
+      const passwordHash = await bcrypt.hash(defaultAdminPassword, salt);
 
       if (isMongoConnected) {
         await User.create({
@@ -50,7 +52,7 @@ async function seedAdminUser() {
         });
         writeJsonDb(data);
       }
-      console.log('👑 Admin user auto-seeded: hiral2005gajjar@gmail.com / Admin@123');
+      console.log(`👑 Root admin user auto-seeded for ${adminEmail}`);
     }
   } catch (err) {
     console.error('Failed to seed admin user:', err);

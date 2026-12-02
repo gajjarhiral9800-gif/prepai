@@ -6,18 +6,54 @@ import { db } from '../db.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { sendOtpEmail } from '../utils/emailService.js';
 import { otpStore } from '../utils/otpStore.js';
+import { isAdminEmail } from '../utils/adminConfig.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'prepai_jwt_super_secret_key_2026_secure';
 const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
-// Helper to generate JWT Token
+// In-memory brute-force protection for login (5 failed attempts -> 15 min lockout)
+const loginAttempts = new Map();
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
+function getAttemptKey(req, email) {
+  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'unknown';
+  return `${ip}:${email}`;
+}
+
+function checkLoginLock(key) {
+  const rec = loginAttempts.get(key);
+  if (!rec) return { locked: false };
+  if (Date.now() > rec.resetAt) {
+    loginAttempts.delete(key);
+    return { locked: false };
+  }
+  if (rec.count >= MAX_LOGIN_ATTEMPTS) {
+    const waitMin = Math.ceil((rec.resetAt - Date.now()) / 60000);
+    return { locked: true, waitMin };
+  }
+  return { locked: false };
+}
+
+function recordFailedLogin(key) {
+  const now = Date.now();
+  const rec = loginAttempts.get(key);
+  if (!rec || now > rec.resetAt) {
+    loginAttempts.set(key, { count: 1, resetAt: now + LOGIN_LOCK_MS });
+  } else {
+    rec.count += 1;
+    loginAttempts.set(key, rec);
+  }
+}
+
+// Helper to generate JWT Token (shorter 2h lifetime for admin sessions)
 const generateToken = (user) => {
-  const role = user.email === 'hiral2005gajjar@gmail.com' ? 'admin' : 'student';
+  const role = isAdminEmail(user.email) ? 'admin' : 'student';
   return jwt.sign(
     { id: user.id, email: user.email, name: user.name, role },
     JWT_SECRET,
-    { expiresIn: '7d' }
+    { expiresIn: role === 'admin' ? '2h' : '7d' }
   );
 };
 
@@ -87,21 +123,33 @@ router.post('/login', async (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    const attemptKey = getAttemptKey(req, cleanEmail);
+    const lock = checkLoginLock(attemptKey);
+    if (lock.locked) {
+      return res.status(429).json({
+        error: `Too many failed login attempts. Please wait ${lock.waitMin} minute(s) before trying again.`
+      });
+    }
+
     const user = await db.findUserByEmail(cleanEmail);
     if (!user) {
+      recordFailedLogin(attemptKey);
       return res.status(400).json({ error: 'Invalid email or password' });
     }
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
+      recordFailedLogin(attemptKey);
       return res.status(400).json({ error: 'Invalid email or password' });
     }
+
+    loginAttempts.delete(attemptKey);
 
     // Direct Login: User remembers email and password -> instant token & direct access
     const activeUser = (await db.recordUserActivity(user.id)) || user;
     const token = generateToken(activeUser);
     const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
-    cleanUser.role = cleanUser.email === 'hiral2005gajjar@gmail.com' ? 'admin' : 'student';
+    cleanUser.role = isAdminEmail(cleanUser.email) ? 'admin' : 'student';
 
     console.log(`✅ [LOGIN SUCCESS] User: ${cleanEmail} (${cleanUser.role})`);
 
@@ -222,7 +270,7 @@ router.post('/verify-otp', async (req, res) => {
     const activeUser = (await db.recordUserActivity(user.id)) || user;
     const token = generateToken(activeUser);
     const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
-    cleanUser.role = cleanUser.email === 'hiral2005gajjar@gmail.com' ? 'admin' : 'student';
+    cleanUser.role = isAdminEmail(cleanUser.email) ? 'admin' : 'student';
 
     return res.json({
       message: 'Login successful',
