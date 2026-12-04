@@ -10,6 +10,7 @@ import { Announcement } from './models/Announcement.js';
 import { Note } from './models/Note.js';
 import { computeUpdatedStreak, getActiveStreak, toDateKey } from './utils/streak.js';
 import { ADMIN_EMAIL } from './utils/adminConfig.js';
+import { computeCareerFit } from './utils/careerFit.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -370,23 +371,41 @@ export const db = {
   getAllUsersWithMetrics: async () => {
     let users = [];
     let sessions = [];
+    let resources = [];
+    let notes = [];
 
     if (isMongoConnected) {
       try {
-        users = await User.find().lean();
-        sessions = await Session.find().lean();
+        [users, sessions, resources, notes] = await Promise.all([
+          User.find().lean(),
+          Session.find().lean(),
+          Resource.find().lean(),
+          Note.find().select('userId resourceId').lean()
+        ]);
       } catch (e) {}
     } else {
       const data = readJsonDb();
-      users = data.users;
-      sessions = data.sessions;
+      users = data.users || [];
+      sessions = data.sessions || [];
+      resources = data.resources || [];
+      notes = data.notes || [];
     }
 
     return users.map(u => {
       const uId = u._id ? u._id.toString() : u.id;
       const uSessions = sessions.filter(s => s.userId === uId);
+      const uNoteResourceIds = notes
+        .filter(n => n.userId === uId)
+        .map(n => n.resourceId);
       const scores = uSessions.map(s => s.score).filter(s => typeof s === 'number');
       const avgScore = scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : 0;
+
+      const careerFit = computeCareerFit({
+        sessions: uSessions,
+        studyHistory: u.studyHistory || [],
+        noteResourceIds: uNoteResourceIds,
+        resources
+      });
 
       return {
         id: uId,
@@ -396,7 +415,12 @@ export const db = {
         createdAt: u.createdAt,
         sessionsCount: uSessions.length,
         avgScore,
-        streak: getActiveStreak(u, uSessions)
+        streak: getActiveStreak(u, uSessions),
+        topFieldId: careerFit?.primary?.id || '',
+        topField: careerFit?.primary?.label || '',
+        topFieldTag: careerFit?.primary?.tagClass || 'general',
+        topFieldFit: careerFit?.primary?.fitPercentage || 0,
+        topFieldRoles: careerFit?.primary?.roles || []
       };
     });
   },
@@ -533,7 +557,85 @@ export const db = {
     return true;
   },
 
-  // Student Study Hub Notes
+  // Student Study Hub Notes & Activity
+  getUserNoteResourceIds: async (userId) => {
+    if (!userId) return [];
+    if (isMongoConnected) {
+      try {
+        const list = await Note.find({ userId }).select('resourceId').lean();
+        return list.map(n => n.resourceId).filter(Boolean);
+      } catch (e) {}
+    }
+    const data = readJsonDb();
+    return (data.notes || [])
+      .filter(n => n.userId === userId)
+      .map(n => n.resourceId)
+      .filter(Boolean);
+  },
+  recordResourceStudy: async (userId, resource) => {
+    if (!userId || !resource) return null;
+    const resourceId = resource.id || (resource._id ? resource._id.toString() : '');
+    if (!resourceId) return null;
+
+    const subject = resource.subject || 'General';
+    const title = resource.title || '';
+    const now = new Date();
+
+    if (isMongoConnected) {
+      try {
+        const user = await User.findById(userId);
+        if (user) {
+          const history = Array.isArray(user.studyHistory) ? user.studyHistory : [];
+          const existing = history.find(h => h.resourceId === resourceId);
+          if (existing) {
+            existing.subject = subject;
+            existing.title = title;
+            existing.viewCount = (existing.viewCount || 1) + 1;
+            existing.lastStudiedAt = now;
+          } else {
+            history.push({
+              resourceId,
+              subject,
+              title,
+              viewCount: 1,
+              lastStudiedAt: now
+            });
+          }
+          user.studyHistory = history;
+          await user.save();
+          return user.studyHistory;
+        }
+      } catch (e) {
+        console.error('Mongo recordResourceStudy error:', e);
+      }
+    }
+
+    const data = readJsonDb();
+    const idx = (data.users || []).findIndex(u => u.id === userId);
+    if (idx !== -1) {
+      if (!Array.isArray(data.users[idx].studyHistory)) {
+        data.users[idx].studyHistory = [];
+      }
+      const existing = data.users[idx].studyHistory.find(h => h.resourceId === resourceId);
+      if (existing) {
+        existing.subject = subject;
+        existing.title = title;
+        existing.viewCount = (existing.viewCount || 1) + 1;
+        existing.lastStudiedAt = now.toISOString();
+      } else {
+        data.users[idx].studyHistory.push({
+          resourceId,
+          subject,
+          title,
+          viewCount: 1,
+          lastStudiedAt: now.toISOString()
+        });
+      }
+      writeJsonDb(data);
+      return data.users[idx].studyHistory;
+    }
+    return null;
+  },
   getUserNote: async (userId, resourceId) => {
     if (!userId || !resourceId) return '';
     if (isMongoConnected) {

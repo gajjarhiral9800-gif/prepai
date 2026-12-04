@@ -7,6 +7,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { adminMiddleware } from '../middleware/admin.js';
 import { db } from '../db.js';
 import { isAdminEmail } from '../utils/adminConfig.js';
+import { computeCareerFit } from '../utils/careerFit.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -92,7 +93,17 @@ router.get('/users/:id/progress', async (req, res) => {
       return res.status(404).json({ error: 'Student account not found' });
     }
 
-    const sessions = await db.getUserSessions(id);
+    const [sessions, noteResourceIds, resources] = await Promise.all([
+      db.getUserSessions(id),
+      db.getUserNoteResourceIds(id),
+      db.getResources()
+    ]);
+    const careerFit = computeCareerFit({
+      sessions,
+      studyHistory: user.studyHistory || [],
+      noteResourceIds,
+      resources
+    });
     
     // Categorize sessions
     const quizzes = sessions.filter(s => s.type === 'quiz');
@@ -188,6 +199,7 @@ router.get('/users/:id/progress', async (req, res) => {
         readinessBadge
       },
       timeline,
+      careerFit,
       insights: {
         keyStrengths: strengths.slice(0, 5),
         areasForImprovement: improvements.slice(0, 5)

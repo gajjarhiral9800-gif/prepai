@@ -3,6 +3,7 @@ import { db } from '../db.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { getActiveStreak, getWeeklyActivity } from '../utils/streak.js';
 import { streamResourceFile } from '../utils/resourceStream.js';
+import { computeCareerFit } from '../utils/careerFit.js';
 
 const router = express.Router();
 
@@ -123,15 +124,23 @@ function buildPersonalizedRoadmap(sessions = []) {
 // GET /api/user/dashboard
 router.get('/dashboard', async (req, res) => {
   try {
-    const [activeUser, sessions, announcements] = await Promise.all([
+    const [activeUser, sessions, announcements, resources, noteResourceIds] = await Promise.all([
       db.recordUserActivity(req.user.id),
       db.getUserSessions(req.user.id),
-      db.getAnnouncements()
+      db.getAnnouncements(),
+      db.getResources(),
+      db.getUserNoteResourceIds(req.user.id)
     ]);
     const userForStreak = activeUser || req.user;
     const practiceStreakDays = getActiveStreak(userForStreak, sessions);
     const weeklyActivity = getWeeklyActivity(userForStreak, sessions);
     const roadmap = buildPersonalizedRoadmap(sessions);
+    const careerFit = computeCareerFit({
+      sessions,
+      studyHistory: userForStreak.studyHistory || [],
+      noteResourceIds,
+      resources
+    });
     
     const interviews = sessions.filter(s => s.type === 'interview');
     const quizzes = sessions.filter(s => s.type === 'quiz');
@@ -164,6 +173,7 @@ router.get('/dashboard', async (req, res) => {
       recentSessions: sessions.slice(-10).reverse(),
       weeklyActivity,
       roadmap,
+      careerFit,
       announcements: (announcements || []).slice(0, 5)
     });
   } catch (err) {
@@ -417,6 +427,24 @@ router.get('/resources/:id/download', async (req, res) => {
   } catch (err) {
     console.error('Download resource error:', err);
     res.status(500).json({ error: 'Failed to download study guide' });
+  }
+});
+
+// POST /api/user/resources/:id/study (Track Study Hub guide opens for Career Fit)
+router.post('/resources/:id/study', async (req, res) => {
+  try {
+    const resource = await db.getResourceById(req.params.id);
+    if (!resource) {
+      return res.status(404).json({ error: 'Study material not found' });
+    }
+    await Promise.all([
+      db.recordResourceStudy(req.user.id, resource),
+      db.recordUserActivity(req.user.id)
+    ]);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Record study view error:', err);
+    res.status(500).json({ error: 'Failed to record study activity' });
   }
 });
 

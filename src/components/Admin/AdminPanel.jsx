@@ -31,6 +31,7 @@ function AdminPanel() {
   // Users state
   const [users, setUsers] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [fieldFilter, setFieldFilter] = useState('All');
 
   // Student Progress Inspection Modal state
   const [selectedStudentId, setSelectedStudentId] = useState(null);
@@ -193,7 +194,7 @@ function AdminPanel() {
       const str = String(val ?? '');
       return `"${str.replace(/"/g, '""')}"`;
     };
-    const headers = ['Name', 'Email', 'Role', 'Registered Date', 'Completed Sessions', 'Avg Score (%)', 'Streak (Days)'];
+    const headers = ['Name', 'Email', 'Role', 'Registered Date', 'Completed Sessions', 'Avg Score (%)', 'Streak (Days)', 'Best-Fit Field', 'Fit Match (%)'];
     const rows = filteredUsers.map((u) => [
       escapeCsv(u.name || ''),
       escapeCsv(u.email || ''),
@@ -201,7 +202,9 @@ function AdminPanel() {
       escapeCsv(u.createdAt ? new Date(u.createdAt).toLocaleDateString() : 'Active'),
       escapeCsv(u.sessionsCount || 0),
       escapeCsv(u.avgScore || 0),
-      escapeCsv(u.streak || 0)
+      escapeCsv(u.streak || 0),
+      escapeCsv(u.topField || 'Not Enough Activity'),
+      escapeCsv(u.topFieldFit || 0)
     ]);
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
@@ -215,10 +218,16 @@ function AdminPanel() {
     URL.revokeObjectURL(url);
   };
 
-  const filteredUsers = users.filter(u => 
-    (u.name && u.name.toLowerCase().includes(searchQuery.toLowerCase())) || 
-    (u.email && u.email.toLowerCase().includes(searchQuery.toLowerCase()))
-  );
+  const availableFields = ['All', ...new Set(users.map(u => u.topField).filter(Boolean))];
+
+  const filteredUsers = users.filter(u => {
+    const matchesQuery =
+      (u.name && u.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (u.email && u.email.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (u.topField && u.topField.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesField = fieldFilter === 'All' || u.topField === fieldFilter;
+    return matchesQuery && matchesField;
+  });
 
   if (!user || user.role !== 'admin') {
     return (
@@ -414,15 +423,27 @@ function AdminPanel() {
               </p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <div className="input-wrapper" style={{ width: '280px' }}>
+              <div className="input-wrapper" style={{ width: '240px' }}>
                 <Search className="input-icon" size={16} />
                 <input
                   type="text"
-                  placeholder="Search by student name or email..."
+                  placeholder="Search name, email, or field..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
               </div>
+              <select
+                value={fieldFilter}
+                onChange={(e) => setFieldFilter(e.target.value)}
+                className="study-sort-select"
+                title="Filter students by their strongest career field"
+              >
+                {availableFields.map((field) => (
+                  <option key={field} value={field}>
+                    {field === 'All' ? 'All Career Fields' : field}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 className="btn-secondary"
@@ -447,13 +468,14 @@ function AdminPanel() {
                   <th>Completed Sessions</th>
                   <th>Streak</th>
                   <th>Avg Score</th>
+                  <th>Best-Fit Field</th>
                   <th>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredUsers.length === 0 ? (
                   <tr>
-                    <td colSpan="8" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                    <td colSpan="9" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
                       No users match your search criteria.
                     </td>
                   </tr>
@@ -480,6 +502,21 @@ function AdminPanel() {
                       </td>
                       <td>
                         <strong className="text-cyan">{u.avgScore || 0}%</strong>
+                      </td>
+                      <td>
+                        {u.email === 'hiral2005gajjar@gmail.com' ? (
+                          <span style={{ fontSize: '0.75rem', color: '#64748b' }}>—</span>
+                        ) : u.topField ? (
+                          <span
+                            className={`domain-tag ${u.topFieldTag || 'general'}`}
+                            title={`Suggested roles: ${(u.topFieldRoles || []).join(', ')}`}
+                            style={{ whiteSpace: 'nowrap' }}
+                          >
+                            {u.topField} ({u.topFieldFit}%)
+                          </span>
+                        ) : (
+                          <span style={{ fontSize: '0.75rem', color: '#64748b' }}>Needs activity</span>
+                        )}
                       </td>
                       <td>
                         {u.email !== 'hiral2005gajjar@gmail.com' ? (

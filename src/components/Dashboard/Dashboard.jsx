@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import CareerFitCard from '../Common/CareerFitCard';
 import { 
   Trophy, 
   MessageSquare, 
@@ -48,6 +49,7 @@ function Dashboard({ setActiveTab }) {
   };
   const weeklyActivity = data?.weeklyActivity || [];
   const roadmap = data?.roadmap || [];
+  const careerFit = data?.careerFit || null;
   const announcements = (data?.announcements || []).filter(
     (a) => !dismissedAnnIds.includes(a.id || a._id)
   );
@@ -215,6 +217,11 @@ function Dashboard({ setActiveTab }) {
           </div>
         </div>
       </div>
+
+      {/* Recommended Career Field Based on Performance, Study Hub & Resume */}
+      {!loading && (
+        <CareerFitCard careerFit={careerFit} onNavigate={setActiveTab} />
+      )}
 
       {/* Personalized Readiness Roadmap */}
       {!loading && roadmap.length > 0 && (

@@ -40,12 +40,19 @@ function StudyHub() {
     fetchData();
   }, []);
 
+  const trackStudyActivity = (resource) => {
+    const resId = resource?.id || resource?._id;
+    if (!resId) return;
+    apiFetch(`/api/user/resources/${resId}/study`, { method: 'POST' }).catch(() => {});
+  };
+
   // Study Session Timer & Synced Notes Loader
   useEffect(() => {
     let timer;
     let cancelled = false;
     if (activeResource) {
       const resId = activeResource.id || activeResource._id;
+      trackStudyActivity(activeResource);
       setStudySeconds(0);
       timer = setInterval(() => {
         setStudySeconds(prev => prev + 1);
@@ -356,6 +363,7 @@ function StudyHub() {
                 <a
                   href={resolveApiUrl(`/api/resources/${item.id || item._id}/download`)}
                   download={item.fileName || `${item.title}.pdf`}
+                  onClick={() => trackStudyActivity(item)}
                   className="btn-study-download"
                   title="Download PDF to your computer"
                 >
@@ -367,6 +375,7 @@ function StudyHub() {
                   href={resolveApiUrl(item.fileUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => trackStudyActivity(item)}
                   className="btn-study-ext"
                   title="Open PDF directly in new browser tab"
                 >

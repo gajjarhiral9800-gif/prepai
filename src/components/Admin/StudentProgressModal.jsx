@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import CareerFitCard from '../Common/CareerFitCard';
 import { 
   X, 
   Mail, 
@@ -183,6 +184,9 @@ function StudentProgressModal({ studentId, isOpen, onClose }) {
                   </div>
                 </div>
               </div>
+
+              {/* Career Field Fit Analysis */}
+              <CareerFitCard careerFit={data?.careerFit} isAdminView />
 
               {/* Score Progression Trajectory Chart */}
               {timeline.length > 0 && (
