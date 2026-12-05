@@ -145,10 +145,9 @@ router.post('/login', async (req, res) => {
 
     loginAttempts.delete(attemptKey);
 
-    // Direct Login: User remembers email and password -> instant token & direct access
-    const activeUser = (await db.recordUserActivity(user.id)) || user;
-    const token = generateToken(activeUser);
-    const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
+    // Direct Login: User remembers email and password -> instant token & direct access (does not count as practice activity)
+    const token = generateToken(user);
+    const { passwordHash: _, apiKey: __, ...cleanUser } = user;
     cleanUser.role = isAdminEmail(cleanUser.email) ? 'admin' : 'student';
 
     console.log(`✅ [LOGIN SUCCESS] User: ${cleanEmail} (${cleanUser.role})`);
@@ -267,9 +266,8 @@ router.post('/verify-otp', async (req, res) => {
       return res.status(404).json({ error: 'User account not found' });
     }
 
-    const activeUser = (await db.recordUserActivity(user.id)) || user;
-    const token = generateToken(activeUser);
-    const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
+    const token = generateToken(user);
+    const { passwordHash: _, apiKey: __, ...cleanUser } = user;
     cleanUser.role = isAdminEmail(cleanUser.email) ? 'admin' : 'student';
 
     return res.json({
@@ -325,8 +323,7 @@ router.post('/resend-otp', async (req, res) => {
 
 // GET /api/auth/me
 router.get('/me', authMiddleware, async (req, res) => {
-  const activeUser = (await db.recordUserActivity(req.user.id)) || req.user;
-  const { passwordHash: _, apiKey: __, ...cleanUser } = activeUser;
+  const { passwordHash: _, apiKey: __, ...cleanUser } = req.user;
   cleanUser.role = req.user.role;
   res.json({ user: cleanUser });
 });

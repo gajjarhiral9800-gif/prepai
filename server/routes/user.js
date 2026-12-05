@@ -124,14 +124,13 @@ function buildPersonalizedRoadmap(sessions = []) {
 // GET /api/user/dashboard
 router.get('/dashboard', async (req, res) => {
   try {
-    const [activeUser, sessions, announcements, resources, noteResourceIds] = await Promise.all([
-      db.recordUserActivity(req.user.id),
+    const [sessions, announcements, resources, noteResourceIds] = await Promise.all([
       db.getUserSessions(req.user.id),
       db.getAnnouncements(),
       db.getResources(),
       db.getUserNoteResourceIds(req.user.id)
     ]);
-    const userForStreak = activeUser || req.user;
+    const userForStreak = req.user;
     const practiceStreakDays = getActiveStreak(userForStreak, sessions);
     const weeklyActivity = getWeeklyActivity(userForStreak, sessions);
     const roadmap = buildPersonalizedRoadmap(sessions);
@@ -186,7 +185,6 @@ router.get('/dashboard', async (req, res) => {
 router.get('/performance-compare', async (req, res) => {
   try {
     const currentUserId = req.user.id;
-    await db.recordUserActivity(currentUserId);
     const allUsers = await db.getAllUsers();
     const allSessions = await db.getAllSessions();
 

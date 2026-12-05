@@ -48,6 +48,7 @@ function Dashboard({ setActiveTab }) {
     practiceStreakDays: 0
   };
   const weeklyActivity = data?.weeklyActivity || [];
+  const todayCompleted = weeklyActivity.some((day) => day.isToday && day.active);
   const roadmap = data?.roadmap || [];
   const careerFit = data?.careerFit || null;
   const announcements = (data?.announcements || []).filter(
@@ -135,42 +136,56 @@ function Dashboard({ setActiveTab }) {
           </div>
 
           {weeklyActivity.length > 0 && (
-            <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }} title="Last 7 days activity">
-              {weeklyActivity.map((day) => (
-                <div
-                  key={day.date}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '0.2rem'
-                  }}
-                >
-                  <span
+            <>
+              <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }} title="Last 7 days activity">
+                {weeklyActivity.map((day) => (
+                  <div
+                    key={day.date}
                     style={{
-                      width: '22px',
-                      height: '22px',
-                      borderRadius: '6px',
-                      display: 'inline-flex',
+                      display: 'flex',
+                      flexDirection: 'column',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      background: day.active
-                        ? 'linear-gradient(135deg, #f59e0b, #ea580c)'
-                        : 'rgba(255, 255, 255, 0.08)',
-                      color: day.active ? '#fff' : '#64748b',
-                      border: day.isToday ? '1px solid #fbbf24' : '1px solid transparent'
+                      gap: '0.2rem'
                     }}
                   >
-                    {day.active ? '✓' : '·'}
-                  </span>
-                  <span style={{ fontSize: '0.62rem', color: day.isToday ? '#fbbf24' : '#94a3b8' }}>
-                    {day.label}
-                  </span>
-                </div>
-              ))}
-            </div>
+                    <span
+                      style={{
+                        width: '22px',
+                        height: '22px',
+                        borderRadius: '6px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: '0.7rem',
+                        fontWeight: 700,
+                        background: day.active
+                          ? 'linear-gradient(135deg, #f59e0b, #ea580c)'
+                          : 'rgba(255, 255, 255, 0.08)',
+                        color: day.active ? '#fff' : '#64748b',
+                        border: day.isToday ? '1px solid #fbbf24' : '1px solid transparent'
+                      }}
+                    >
+                      {day.active ? '✓' : '·'}
+                    </span>
+                    <span style={{ fontSize: '0.62rem', color: day.isToday ? '#fbbf24' : '#94a3b8' }}>
+                      {day.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <span
+                style={{
+                  fontSize: '0.72rem',
+                  color: todayCompleted ? '#34d399' : '#94a3b8',
+                  maxWidth: '215px',
+                  lineHeight: 1.35
+                }}
+              >
+                {todayCompleted
+                  ? "Today's activity completed!"
+                  : 'Complete a mock interview, quiz, or study activity to update today'}
+              </span>
+            </>
           )}
         </div>
       </div>
