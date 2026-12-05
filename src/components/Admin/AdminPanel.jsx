@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import StudentProgressModal from './StudentProgressModal';
+import { validateStudyAnnouncement } from '../../utils/topicValidator';
 import { 
   ShieldCheck, 
   Users, 
@@ -51,6 +52,7 @@ function AdminPanel() {
   const [annTitle, setAnnTitle] = useState('');
   const [annMessage, setAnnMessage] = useState('');
   const [annType, setAnnType] = useState('info');
+  const [annError, setAnnError] = useState('');
 
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState({ type: '', text: '' });
@@ -157,7 +159,13 @@ function AdminPanel() {
   // Publish / Delete Announcements
   const handleCreateAnnouncement = async (e) => {
     e.preventDefault();
-    if (!annTitle.trim() || !annMessage.trim()) return;
+    setAnnError('');
+    const check = validateStudyAnnouncement({ title: annTitle, message: annMessage });
+    if (!check.valid) {
+      setAnnError(check.error);
+      setMsg({ type: 'error', text: check.error });
+      return;
+    }
     try {
       const data = await apiFetch('/api/admin/announcements', {
         method: 'POST',
@@ -171,9 +179,12 @@ function AdminPanel() {
       setAnnTitle('');
       setAnnMessage('');
       setAnnType('info');
+      setAnnError('');
       setMsg({ type: 'success', text: 'Announcement published to all Student Dashboards.' });
     } catch (err) {
-      setMsg({ type: 'error', text: err.message || 'Failed to publish announcement' });
+      const errText = err.message || 'Failed to publish announcement';
+      setAnnError(errText);
+      setMsg({ type: 'error', text: errText });
     }
   };
 
@@ -807,7 +818,10 @@ function AdminPanel() {
                   type="text"
                   placeholder="e.g. New System Design Cheatsheet Uploaded"
                   value={annTitle}
-                  onChange={(e) => setAnnTitle(e.target.value)}
+                  onChange={(e) => {
+                    setAnnTitle(e.target.value);
+                    if (annError) setAnnError('');
+                  }}
                   required
                 />
               </div>
@@ -825,22 +839,42 @@ function AdminPanel() {
                 <label>Message *</label>
                 <textarea
                   rows="3"
-                  placeholder="Write your announcement message for students..."
+                  placeholder="Write your study, exam, or placement announcement for students..."
                   value={annMessage}
-                  onChange={(e) => setAnnMessage(e.target.value)}
+                  onChange={(e) => {
+                    setAnnMessage(e.target.value);
+                    if (annError) setAnnError('');
+                  }}
                   required
                   style={{
                     width: '100%',
                     padding: '0.75rem',
                     borderRadius: '10px',
                     background: 'var(--bg-input)',
-                    border: '1px solid var(--border-color)',
+                    border: annError ? '1px solid #ef4444' : '1px solid var(--border-color)',
                     color: 'var(--text-main)',
                     fontSize: '0.9rem',
                     resize: 'vertical'
                   }}
                 />
               </div>
+
+              {annError && (
+                <div
+                  style={{
+                    marginTop: '0.85rem',
+                    padding: '0.6rem 0.85rem',
+                    borderRadius: '8px',
+                    background: 'rgba(239, 68, 68, 0.12)',
+                    border: '1px solid rgba(239, 68, 68, 0.35)',
+                    color: '#fca5a5',
+                    fontSize: '0.82rem',
+                    lineHeight: 1.4
+                  }}
+                >
+                  {annError}
+                </div>
+              )}
 
               <button
                 type="submit"

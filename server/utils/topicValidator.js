@@ -469,3 +469,118 @@ export function validateStarStory({ situation = '', task = '', action = '', resu
 
   return { valid: true, error: '' };
 }
+
+const ANNOUNCEMENT_CONTEXT_WORDS = new Set([
+  'announcement', 'announcements', 'notice', 'alert', 'update', 'updates', 'reminder',
+  'placement', 'placements', 'drive', 'drives', 'recruiter', 'recruiters', 'hiring',
+  'internship', 'internships', 'assessment', 'assessments', 'mock', 'test', 'tests',
+  'schedule', 'scheduled', 'timetable', 'submission', 'submissions', 'material',
+  'materials', 'resource', 'resources', 'pdf', 'pdfs', 'guide', 'guides',
+  'cheatsheet', 'cheatsheets', 'practice', 'session', 'sessions', 'webinar',
+  'bootcamp', 'certifications', 'revision', 'academic', 'academics', 'curriculum',
+  'module', 'modules', 'studyhub', 'prepai', 'career', 'job', 'jobs', 'shortlist',
+  'eligibility', 'registration', 'batch', 'cohort', 'student', 'students',
+  'leaderboard', 'streak', 'evaluation', 'mentorship', 'doubt', 'doubts',
+  'library', 'portal', 'dashboard', 'roadmap', 'syllabus', 'preparation', 'uploaded'
+]);
+
+const ANNOUNCEMENT_BLOCKED_WORDS = new Set([
+  ...STAR_PURE_GIBBERISH_OR_SPAM,
+  'cricket', 'football', 'soccer', 'party', 'birthday', 'picnic', 'concert',
+  'movie', 'movies', 'song', 'songs', 'dinner', 'lunch'
+]);
+
+/**
+ * Validate Admin Announcements so only study, academic, placement, or PrepAI learning notices can be published.
+ * @param {{ title?: string, message?: string }} fields
+ * @returns {{ valid: boolean, error: string }}
+ */
+export function validateStudyAnnouncement({ title = '', message = '' } = {}) {
+  const cleanTitle = typeof title === 'string' ? title.trim().replace(/\s+/g, ' ') : '';
+  const cleanMessage = typeof message === 'string' ? message.trim().replace(/\s+/g, ' ') : '';
+
+  if (!cleanTitle || !cleanMessage) {
+    return { valid: false, error: 'Announcement title and message are required.' };
+  }
+  if (cleanTitle.length < 3 || cleanTitle.length > 140) {
+    return { valid: false, error: 'Announcement title must be between 3 and 140 characters.' };
+  }
+  if (cleanMessage.length < 10 || cleanMessage.length > 2000) {
+    return { valid: false, error: 'Announcement message must be between 10 and 2000 characters.' };
+  }
+
+  for (const field of [
+    { name: 'title', value: cleanTitle },
+    { name: 'message', value: cleanMessage }
+  ]) {
+    if (/[<>{}[\]\\|`~]/.test(field.value)) {
+      return {
+        valid: false,
+        error: `Special characters like < > { } [ ] are not allowed in the announcement ${field.name}.`
+      };
+    }
+    if (!/[a-zA-Z]/.test(field.value)) {
+      return {
+        valid: false,
+        error: `Announcement ${field.name} must contain readable text.`
+      };
+    }
+    if (/(.)\1{3,}/i.test(field.value)) {
+      return {
+        valid: false,
+        error: `Repeated characters are not allowed in the announcement ${field.name}.`
+      };
+    }
+
+    const tokens = field.value.toLowerCase().split(/[\s,/&()+\-.:;!?'"0-9]+/).filter(Boolean);
+    for (const tok of tokens) {
+      if (ANNOUNCEMENT_BLOCKED_WORDS.has(tok) || isStarFieldGibberish(tok)) {
+        return {
+          valid: false,
+          error: `"${tok}" is not permitted in study announcements. Only academic, placement, or PrepAI study notices are allowed.`
+        };
+      }
+    }
+  }
+
+  const combined = `${cleanTitle} ${cleanMessage}`.toLowerCase();
+  if (CONVERSATIONAL_PREFIXES.some((rx) => rx.test(combined))) {
+    return {
+      valid: false,
+      error: 'Announcements must be formal study, exam, placement, or learning-resource notices.'
+    };
+  }
+
+  const wordTokens = combined.split(/[\s,/&()+\-.:;!?'"0-9]+/).filter(Boolean);
+  const compactTokens = combined.split(/[\s,()]+/).filter(Boolean);
+  const uniqueTokens = Array.from(new Set([...wordTokens, ...compactTokens]));
+
+  let studyMatchCount = 0;
+  for (const phrase of STUDY_PHRASES) {
+    if (combined.includes(phrase)) {
+      studyMatchCount += 2;
+      break;
+    }
+  }
+  for (const tok of uniqueTokens) {
+    if (
+      STUDY_KEYWORDS.has(tok) ||
+      CONSONANT_TECH_TERMS.has(tok) ||
+      ROLE_WORDS.has(tok) ||
+      SUBJECT_MODIFIERS.has(tok) ||
+      STAR_CONTEXT_WORDS.has(tok) ||
+      ANNOUNCEMENT_CONTEXT_WORDS.has(tok)
+    ) {
+      studyMatchCount += 1;
+    }
+  }
+
+  if (studyMatchCount < 2) {
+    return {
+      valid: false,
+      error: 'Announcements must be related to study, exams, coursework, study materials, workshops, or placement preparation.'
+    };
+  }
+
+  return { valid: true, error: '' };
+}

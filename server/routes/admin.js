@@ -8,6 +8,7 @@ import { adminMiddleware } from '../middleware/admin.js';
 import { db } from '../db.js';
 import { isAdminEmail } from '../utils/adminConfig.js';
 import { computeCareerFit } from '../utils/careerFit.js';
+import { validateStudyAnnouncement } from '../utils/topicValidator.js';
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -301,8 +302,9 @@ router.get('/announcements', async (req, res) => {
 router.post('/announcements', async (req, res) => {
   try {
     const { title, message, type } = req.body;
-    if (!title || !title.trim() || !message || !message.trim()) {
-      return res.status(400).json({ error: 'Announcement title and message are required' });
+    const check = validateStudyAnnouncement({ title, message });
+    if (!check.valid) {
+      return res.status(400).json({ error: check.error });
     }
     const allowedTypes = ['info', 'important', 'event'];
     const announcement = await db.createAnnouncement({
