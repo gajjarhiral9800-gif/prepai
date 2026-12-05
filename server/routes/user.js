@@ -303,49 +303,66 @@ router.get('/performance-compare', async (req, res) => {
       practiceStreak: 0
     };
 
-    // Domain / Topic Breakdown Comparison
-    const domainTopics = [
-      'React & Web Development',
-      'Node.js & Backend Architecture',
-      'System Design & Cloud',
-      'Algorithms & Data Structures',
-      'UI/UX Design & Prototyping',
-      'Graphic Design & Visual Arts',
-      'Database Design & SQL',
-      'Python & Machine Learning'
-    ];
+    // Domain / Subject Breakdown Comparison (only subjects the current user has actually scored in)
+    const extractSessionSubject = (s) => {
+      if (s?.data?.topic && typeof s.data.topic === 'string' && s.data.topic.trim()) {
+        return s.data.topic.trim();
+      }
+      if (s?.data?.role && typeof s.data.role === 'string' && s.data.role.trim()) {
+        return s.data.role.trim();
+      }
+      const title = (s?.title || '').trim();
+      if (!title) return '';
+      if (s?.type === 'quiz') {
+        return title.replace(/\s+Technical Quiz$/i, '').trim();
+      }
+      if (s?.type === 'interview') {
+        return title.replace(/\s*\([^)]*\)\s*-\s*.*$/i, '').trim();
+      }
+      return '';
+    };
 
-    const domainComparison = domainTopics.map(topic => {
-      // Find all sessions relevant to this topic
-      const topicMatches = (title, dataTopic) => {
-        const t = (title || '').toLowerCase();
-        const dt = (dataTopic || '').toLowerCase();
-        const target = topic.toLowerCase();
-        return t.includes(target) || dt.includes(target) || (target.includes('react') && t.includes('react')) || (target.includes('backend') && (t.includes('backend') || t.includes('node')));
-      };
+    const scoredStudentExams = studentSessions.filter(
+      (s) => (s.type === 'quiz' || s.type === 'interview') && typeof s.score === 'number'
+    );
 
-      const cohortTopicSessions = studentSessions.filter(s => topicMatches(s.title, s.data?.topic));
-      const userTopicSessions = cohortTopicSessions.filter(s => s.userId === currentUserId);
+    const subjectGroups = new Map();
+    for (const s of scoredStudentExams) {
+      const subjectLabel = extractSessionSubject(s);
+      if (!subjectLabel) continue;
+      const key = subjectLabel.toLowerCase();
+      if (!subjectGroups.has(key)) {
+        subjectGroups.set(key, {
+          topic: subjectLabel,
+          cohortScores: [],
+          userScores: []
+        });
+      }
+      const group = subjectGroups.get(key);
+      group.cohortScores.push(s.score);
+      if (s.userId === currentUserId) {
+        group.userScores.push(s.score);
+      }
+    }
 
-      const cohortScores = cohortTopicSessions.map(s => s.score).filter(s => typeof s === 'number');
-      const userScores = userTopicSessions.map(s => s.score).filter(s => typeof s === 'number');
-
-      const cohortAvg = cohortScores.length 
-        ? Math.round(cohortScores.reduce((a, b) => a + b, 0) / cohortScores.length)
-        : Math.min(85, Math.max(65, cohortAvgExam + Math.floor(Math.sin(topic.length) * 8)));
-
-      const userAvg = userScores.length 
-        ? Math.round(userScores.reduce((a, b) => a + b, 0) / userScores.length)
-        : null;
-
-      return {
-        topic,
-        userScore: userAvg,
-        cohortScore: cohortAvg,
-        userAttempts: userScores.length,
-        cohortAttempts: cohortScores.length
-      };
-    });
+    const domainComparison = Array.from(subjectGroups.values())
+      .filter((g) => g.userScores.length > 0)
+      .map((g) => {
+        const userAvg = Math.round(
+          g.userScores.reduce((a, b) => a + b, 0) / g.userScores.length
+        );
+        const cohortAvg = Math.round(
+          g.cohortScores.reduce((a, b) => a + b, 0) / g.cohortScores.length
+        );
+        return {
+          topic: g.topic,
+          userScore: userAvg,
+          cohortScore: cohortAvg,
+          userAttempts: g.userScores.length,
+          cohortAttempts: g.cohortScores.length
+        };
+      })
+      .sort((a, b) => b.userScore - a.userScore || b.userAttempts - a.userAttempts);
 
     res.json({
       userMetrics: {

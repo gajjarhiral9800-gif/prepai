@@ -58,7 +58,9 @@ function PerformanceCompare({ setActiveTab }) {
     totalExams: 0
   };
 
-  const domainComparison = data?.domainComparison || [];
+  const domainComparison = (data?.domainComparison || []).filter(
+    (domain) => typeof domain.userScore === 'number' && (domain.userAttempts ?? 1) > 0
+  );
   const leaderboard = data?.leaderboard || [];
 
   const filteredLeaderboard = leaderboard.filter(item => 
@@ -358,12 +360,11 @@ function PerformanceCompare({ setActiveTab }) {
 
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem', marginTop: '1.25rem' }}>
                 {domainComparison.map((domain, idx) => {
-                  const hasAttempted = domain.userScore !== null;
-                  const delta = hasAttempted ? domain.userScore - domain.cohortScore : null;
+                  const delta = domain.userScore - domain.cohortScore;
 
                   return (
                     <div 
-                      key={idx} 
+                      key={domain.topic || idx} 
                       style={{ 
                         background: 'rgba(255, 255, 255, 0.02)', 
                         padding: '1rem 1.25rem', 
@@ -371,32 +372,34 @@ function PerformanceCompare({ setActiveTab }) {
                         border: '1px solid rgba(255, 255, 255, 0.06)' 
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.5rem' }}>
-                        <strong style={{ fontSize: '0.9rem', color: '#f8fafc' }}>{domain.topic}</strong>
-                        {hasAttempted ? (
-                          <span style={{ 
-                            fontSize: '0.75rem', 
-                            fontWeight: 700, 
-                            color: delta >= 0 ? '#34d399' : '#f87171' 
-                          }}>
-                            {delta >= 0 ? `+${delta}%` : `${delta}%`}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                        <div>
+                          <strong style={{ fontSize: '0.9rem', color: '#f8fafc', display: 'block' }}>{domain.topic}</strong>
+                          <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                            {domain.userAttempts} {domain.userAttempts === 1 ? 'attempt' : 'attempts'}
                           </span>
-                        ) : (
-                          <span style={{ fontSize: '0.72rem', color: '#64748b' }}>Unattempted</span>
-                        )}
+                        </div>
+                        <span style={{ 
+                          fontSize: '0.75rem', 
+                          fontWeight: 700, 
+                          color: delta >= 0 ? '#34d399' : '#f87171',
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {delta >= 0 ? `+${delta}%` : `${delta}%`}
+                        </span>
                       </div>
 
                       {/* Dual Bars */}
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginTop: '0.6rem' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                           <span style={{ fontSize: '0.72rem', color: '#38bdf8', width: '30px' }}>
-                            {hasAttempted ? `${domain.userScore}%` : '-'}
+                            {domain.userScore}%
                           </span>
                           <div style={{ flex: 1, height: '7px', background: 'rgba(255, 255, 255, 0.05)', borderRadius: '4px', overflow: 'hidden' }}>
                             <div 
                               style={{ 
                                 height: '100%', 
-                                width: hasAttempted ? `${Math.min(100, domain.userScore)}%` : '0%', 
+                                width: `${Math.min(100, domain.userScore)}%`, 
                                 background: '#38bdf8',
                                 borderRadius: '4px'
                               }}
