@@ -2,7 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { createRequire } from 'module';
 import { authMiddleware } from '../middleware/auth.js';
-import { validateInterviewRole, validateQuizTopic } from '../utils/topicValidator.js';
+import { validateInterviewRole, validateQuizTopic, validateStarStory } from '../utils/topicValidator.js';
 
 const require = createRequire(import.meta.url);
 const pdfParse = require('pdf-parse');
@@ -1825,8 +1825,9 @@ router.post('/star/polish', async (req, res) => {
   try {
     const { situation, task, action, result } = req.body;
 
-    if (!situation || !action) {
-      return res.status(400).json({ error: 'Situation and Action are required' });
+    const starCheck = validateStarStory({ situation, task, action, result });
+    if (!starCheck.valid) {
+      return res.status(400).json({ error: starCheck.error });
     }
 
     const prompt = `Polish the following STAR method behavioral story into an executive interview narrative:

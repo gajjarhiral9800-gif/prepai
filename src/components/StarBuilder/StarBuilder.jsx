@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Sparkles, Copy, Check, BookOpen, Lightbulb } from 'lucide-react';
+import { validateStarStory } from '../../utils/topicValidator';
+import { Sparkles, Copy, Check, BookOpen, Lightbulb, AlertTriangle } from 'lucide-react';
 
 function StarBuilder() {
   const { apiFetch } = useAuth();
@@ -12,10 +13,13 @@ function StarBuilder() {
   const [loading, setLoading] = useState(false);
   const [polishedData, setPolishedData] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const handlePolish = async () => {
-    if (!situation.trim() || !action.trim()) {
-      alert('Please fill in at least the Situation and Action fields.');
+    setFormError('');
+    const check = validateStarStory({ situation, task, action, result });
+    if (!check.valid) {
+      setFormError(check.error);
       return;
     }
 
@@ -38,7 +42,7 @@ function StarBuilder() {
         })
       }).catch(err => console.error('Auto save error:', err));
     } catch (err) {
-      alert('Failed to polish STAR story: ' + err.message);
+      setFormError(err.message || 'Failed to polish STAR story.');
     } finally {
       setLoading(false);
     }
@@ -66,6 +70,9 @@ function StarBuilder() {
         {/* Input Form */}
         <div className="config-card">
           <h2>Draft Your Story</h2>
+          <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>
+            Describe a real academic, study, technical project, internship, or workplace experience.
+          </p>
 
           <div className="input-group">
             <label>1. Situation (Background context)</label>
@@ -73,7 +80,10 @@ function StarBuilder() {
               rows={3}
               placeholder="e.g. Our payment gateway had high latency during peak sale hours..."
               value={situation}
-              onChange={(e) => setSituation(e.target.value)}
+              onChange={(e) => {
+                setSituation(e.target.value);
+                if (formError) setFormError('');
+              }}
             />
           </div>
 
@@ -83,7 +93,10 @@ function StarBuilder() {
               rows={2}
               placeholder="e.g. I was tasked with reducing API response latency below 200ms..."
               value={task}
-              onChange={(e) => setTask(e.target.value)}
+              onChange={(e) => {
+                setTask(e.target.value);
+                if (formError) setFormError('');
+              }}
             />
           </div>
 
@@ -93,7 +106,10 @@ function StarBuilder() {
               rows={3}
               placeholder="e.g. Implemented Redis caching, optimized SQL queries, and added asynchronous queues..."
               value={action}
-              onChange={(e) => setAction(e.target.value)}
+              onChange={(e) => {
+                setAction(e.target.value);
+                if (formError) setFormError('');
+              }}
             />
           </div>
 
@@ -103,9 +119,33 @@ function StarBuilder() {
               rows={2}
               placeholder="e.g. Latency dropped by 65% and system handled 50k requests with 0 downtime."
               value={result}
-              onChange={(e) => setResult(e.target.value)}
+              onChange={(e) => {
+                setResult(e.target.value);
+                if (formError) setFormError('');
+              }}
             />
           </div>
+
+          {formError && (
+            <div
+              style={{
+                marginTop: '1rem',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '8px',
+                background: 'rgba(239, 68, 68, 0.12)',
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                color: '#fca5a5',
+                fontSize: '0.82rem',
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '0.45rem',
+                lineHeight: 1.4
+              }}
+            >
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px', color: '#ef4444' }} />
+              <span>{formError}</span>
+            </div>
+          )}
 
           <button
             className="btn-primary"

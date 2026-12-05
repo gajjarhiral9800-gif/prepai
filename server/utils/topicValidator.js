@@ -323,3 +323,149 @@ export function validateInterviewRole(value) {
 export function validateQuizTopic(value) {
   return validateStudyTopic(value, { kind: 'topic' });
 }
+
+const STAR_PURE_GIBBERISH_OR_SPAM = new Set([
+  'asdf', 'asdfg', 'asdfgh', 'qwerty', 'qwert', 'zxcv', 'zxcvb', 'zxcvbn',
+  'abcd', 'abcde', 'blah', 'lmao', 'rofl', 'idk', 'bruh', 'pizza', 'burger',
+  'biryani', 'pubg', 'bgmi', 'valorant', 'minecraft', 'tiktok', 'snapchat',
+  'meme', 'memes', 'joke', 'jokes', 'crush', 'girlfriend', 'boyfriend'
+]);
+
+const STAR_CONTEXT_WORDS = new Set([
+  'project', 'projects', 'assignment', 'assignments', 'exam', 'exams', 'quiz', 'quizzes',
+  'course', 'courses', 'coursework', 'semester', 'college', 'university', 'school',
+  'campus', 'lab', 'laboratory', 'thesis', 'dissertation', 'research', 'paper',
+  'presentation', 'seminar', 'workshop', 'hackathon', 'competition', 'internship',
+  'intern', 'client', 'clients', 'stakeholder', 'stakeholders', 'team', 'teammate',
+  'teammates', 'teamwork', 'sprint', 'deadline', 'deadlines', 'milestone', 'deliverable',
+  'workflow', 'process', 'task', 'tasks', 'issue', 'issues', 'bug', 'bugs', 'error',
+  'errors', 'latency', 'performance', 'optimization', 'optimize', 'optimized', 'scalable',
+  'scalability', 'downtime', 'uptime', 'deploy', 'deployed', 'deployment', 'feature',
+  'features', 'module', 'component', 'components', 'report', 'reports', 'dashboard',
+  'prototype', 'wireframe', 'campaign', 'metrics', 'metric', 'accuracy', 'efficiency',
+  'productivity', 'revenue', 'conversion', 'score', 'grade', 'grades', 'syllabus',
+  'study', 'studied', 'studying', 'learning', 'learned', 'mentor', 'mentored', 'led',
+  'coordinated', 'collaborated', 'analyzed', 'analysed', 'built', 'created', 'implemented',
+  'resolved', 'debugged', 'refactored', 'automated', 'documented', 'reviewed', 'training',
+  'certification', 'portfolio', 'resume', 'interview', 'problem', 'problems', 'solution',
+  'challenge', 'challenges', 'bottleneck', 'requirement', 'requirements', 'feedback',
+  'quality', 'server', 'servers', 'application', 'app', 'website', 'system', 'systems',
+  'code', 'script', 'query', 'queries', 'cache', 'caching', 'model', 'dataset', 'data',
+  'network', 'api', 'apis', 'user', 'users', 'customer', 'customers', 'work', 'worked',
+  'office', 'company', 'startup', 'organization', 'organisation', 'academic', 'subject',
+  'subjects', 'topic', 'topics', 'lecture', 'lectures', 'notes', 'tutorial', 'class'
+]);
+
+function isStarFieldGibberish(tok) {
+  if (!tok || tok.length < 3) return false;
+  if (
+    CONSONANT_TECH_TERMS.has(tok) ||
+    STUDY_KEYWORDS.has(tok) ||
+    ROLE_WORDS.has(tok) ||
+    STAR_CONTEXT_WORDS.has(tok)
+  ) {
+    return false;
+  }
+  if (STAR_PURE_GIBBERISH_OR_SPAM.has(tok)) return true;
+  if (/(.)\1{3,}/i.test(tok)) return true;
+  if (/^(asdf|qwer|zxcv|hjkl|yuio|bnm|fghj|dfgh|cvbn)/i.test(tok)) return true;
+  if (/^[a-z]{5,}$/i.test(tok) && !/[aeiouy]/i.test(tok)) return true;
+  if (/^[a-z]+$/i.test(tok) && /[bcdfghjklmnpqrstvwxz]{5,}/i.test(tok)) return true;
+  return false;
+}
+
+/**
+ * Validate STAR Builder inputs so only study, academic, project, or career-related stories are accepted.
+ * @param {{ situation?: string, task?: string, action?: string, result?: string }} fields
+ * @returns {{ valid: boolean, error: string }}
+ */
+export function validateStarStory({ situation = '', task = '', action = '', result = '' } = {}) {
+  const requiredFields = [
+    { name: 'Situation', value: situation },
+    { name: 'Action', value: action }
+  ];
+  const optionalFields = [
+    { name: 'Task', value: task },
+    { name: 'Result', value: result }
+  ];
+
+  for (const field of requiredFields) {
+    if (!field.value || typeof field.value !== 'string' || !field.value.trim()) {
+      return { valid: false, error: `Please fill in the ${field.name} field.` };
+    }
+    const clean = field.value.trim().replace(/\s+/g, ' ');
+    const words = clean.split(/\s+/).filter(w => /[a-zA-Z]{2,}/.test(w));
+    if (clean.length < 10 || words.length < 3) {
+      return {
+        valid: false,
+        error: `${field.name} must contain at least 3 meaningful words describing a study, project, or work situation.`
+      };
+    }
+  }
+
+  const allFields = [...requiredFields, ...optionalFields].filter(
+    f => typeof f.value === 'string' && f.value.trim().length > 0
+  );
+
+  for (const field of allFields) {
+    const clean = field.value.trim().replace(/\s+/g, ' ');
+    if (/[<>{}[\]\\|`~]/.test(clean)) {
+      return { valid: false, error: `Special characters like < > { } [ ] are not allowed in ${field.name}.` };
+    }
+    if (/(.)\1{3,}/i.test(clean)) {
+      return { valid: false, error: `Please remove repeated characters in ${field.name}.` };
+    }
+    if (/https?:\/\/|www\./i.test(clean)) {
+      return { valid: false, error: `URLs are not allowed in ${field.name}. Describe your experience in your own words.` };
+    }
+    const tokens = clean.toLowerCase().split(/[\s,/&()+\-.:;!?'"0-9]+/).filter(Boolean);
+    for (const tok of tokens) {
+      if (isStarFieldGibberish(tok)) {
+        return {
+          valid: false,
+          error: `"${tok}" in ${field.name} does not look related to a study, project, or interview experience.`
+        };
+      }
+    }
+  }
+
+  const combined = allFields.map(f => f.value.trim()).join(' ').toLowerCase();
+  if (CONVERSATIONAL_PREFIXES.some(rx => rx.test(combined))) {
+    return {
+      valid: false,
+      error: 'Please describe a real study, project, internship, or work experience rather than conversational text.'
+    };
+  }
+
+  const combinedWords = combined.split(/[\s,/&()+\-.:;!?'"0-9]+/).filter(Boolean);
+  const compactTokens = combined.split(/[\s,()]+/).filter(Boolean);
+  const uniqueTokens = Array.from(new Set([...combinedWords, ...compactTokens]));
+
+  let studyMatchCount = 0;
+  for (const phrase of STUDY_PHRASES) {
+    if (combined.includes(phrase)) {
+      studyMatchCount += 2;
+      break;
+    }
+  }
+  for (const tok of uniqueTokens) {
+    if (
+      STUDY_KEYWORDS.has(tok) ||
+      CONSONANT_TECH_TERMS.has(tok) ||
+      ROLE_WORDS.has(tok) ||
+      SUBJECT_MODIFIERS.has(tok) ||
+      STAR_CONTEXT_WORDS.has(tok)
+    ) {
+      studyMatchCount += 1;
+    }
+  }
+
+  if (studyMatchCount < 2) {
+    return {
+      valid: false,
+      error: 'Your STAR story must be related to study, coursework, technical skills, projects, or work/interview experiences (e.g., debugging an app, leading a college project, optimizing SQL queries).'
+    };
+  }
+
+  return { valid: true, error: '' };
+}

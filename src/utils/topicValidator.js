@@ -1,5 +1,6 @@
 export {
   validateStudyTopic,
   validateInterviewRole,
-  validateQuizTopic
+  validateQuizTopic,
+  validateStarStory
 } from '../../server/utils/topicValidator.js';
