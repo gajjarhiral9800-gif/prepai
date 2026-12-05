@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { validateQuizTopic } from '../../utils/topicValidator';
 import { Award, Sparkles, CheckCircle2, XCircle, RotateCcw, HelpCircle, Clock, Timer } from 'lucide-react';
 
 function QuizGenerator() {
@@ -52,16 +53,12 @@ function QuizGenerator() {
     let targetTopic = topic;
 
     if (isCustomTopic) {
-      const clean = customTopic.trim();
-      if (!clean) {
-        setTopicError('Please enter a custom quiz topic.');
+      const check = validateQuizTopic(customTopic);
+      if (!check.valid) {
+        setTopicError(check.error);
         return;
       }
-      if (clean.length < 2 || clean.length > 100 || !/[a-zA-Z]/.test(clean)) {
-        setTopicError('Please enter a valid topic name (at least 2 letters, e.g., Java, Docker, SQL Joins).');
-        return;
-      }
-      targetTopic = clean;
+      targetTopic = check.cleaned;
     }
 
     setSessionTopic(targetTopic);
@@ -83,7 +80,7 @@ function QuizGenerator() {
         setTimerActive(true);
       }
     } catch (err) {
-      alert('Failed to generate quiz: ' + err.message);
+      setTopicError(err.message || 'Failed to generate quiz.');
     } finally {
       setLoading(false);
     }
@@ -176,8 +173,12 @@ function QuizGenerator() {
                       Presets
                     </button>
                   </div>
-                  {topicError && (
+                  {topicError ? (
                     <span style={{ color: '#ef4444', fontSize: '0.8rem' }}>{topicError}</span>
+                  ) : (
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      💡 Enter a valid study subject or technical topic (e.g., Java, DBMS, Operating Systems, Economics).
+                    </span>
                   )}
                 </div>
               ) : (
@@ -203,6 +204,9 @@ function QuizGenerator() {
                   <option value="Cybersecurity & Web Security">🛡️ Cybersecurity & Web Security</option>
                   <option value="__custom__">✍️ + Type custom topic manually...</option>
                 </select>
+              )}
+              {!isCustomTopic && topicError && (
+                <span style={{ color: '#ef4444', fontSize: '0.8rem', marginTop: '0.35rem', display: 'block' }}>{topicError}</span>
               )}
             </div>
 

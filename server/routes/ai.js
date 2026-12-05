@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { createRequire } from 'module';
 import { authMiddleware } from '../middleware/auth.js';
+import { validateInterviewRole, validateQuizTopic } from '../utils/topicValidator.js';
 
 const require = createRequire(import.meta.url);
 const pdfParse = require('pdf-parse');
@@ -787,18 +788,12 @@ router.post('/interview/generate-questions', async (req, res) => {
   try {
     let { role = 'Frontend Developer', level = 'Mid-Level', type = 'Technical Core' } = req.body;
 
-    // JavaScript Validation for Role
-    if (!role || typeof role !== 'string' || !role.trim()) {
-      return res.status(400).json({ error: 'Target role or domain is required' });
+    // Strict validation: role must represent a real job role, technical skill, or study subject
+    const roleCheck = validateInterviewRole(role);
+    if (!roleCheck.valid) {
+      return res.status(400).json({ error: roleCheck.error });
     }
-    const cleanRole = role.trim().replace(/<[^>]*>/g, '').slice(0, 100);
-    if (cleanRole.length < 2) {
-      return res.status(400).json({ error: 'Target role must be at least 2 characters long' });
-    }
-    if (!/[a-zA-Z]/.test(cleanRole)) {
-      return res.status(400).json({ error: 'Target role must contain letters (e.g., Python Developer, Data Analyst)' });
-    }
-    role = cleanRole;
+    role = roleCheck.cleaned;
 
     const sessionSeed = `seed_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
     
@@ -1231,13 +1226,11 @@ Return ONLY a valid JSON object matching this schema:
 router.post('/quiz/generate', async (req, res) => {
   try {
     let { topic = 'React & Web Development', count = 5 } = req.body;
-    if (!topic || typeof topic !== 'string' || !topic.trim()) {
-      return res.status(400).json({ error: 'Quiz topic is required' });
+    const topicCheck = validateQuizTopic(topic);
+    if (!topicCheck.valid) {
+      return res.status(400).json({ error: topicCheck.error });
     }
-    topic = topic.trim().replace(/<[^>]*>/g, '').slice(0, 100);
-    if (topic.length < 2) {
-      return res.status(400).json({ error: 'Quiz topic must be at least 2 characters long' });
-    }
+    topic = topicCheck.cleaned;
     count = Number(count) === 10 ? 10 : 5;
     const sessionSeed = `seed_${Date.now()}_${Math.floor(Math.random() * 1000000)}`;
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { validateInterviewRole } from '../../utils/topicValidator';
 import { 
   MessageSquare, 
   Volume2, 
@@ -52,25 +53,10 @@ function MockInterview() {
   const [recognitionInstance, setRecognitionInstance] = useState(null);
   const [copiedIdx, setCopiedIdx] = useState(null);
 
-  // JavaScript Validation Helpers
+  // Validation Helpers
   const validateCustomRole = (value) => {
-    if (!value || typeof value !== 'string' || !value.trim()) {
-      return 'Please enter the role or domain you are preparing for.';
-    }
-    const trimmed = value.trim();
-    if (trimmed.length < 3) {
-      return 'Role name must be at least 3 characters long.';
-    }
-    if (trimmed.length > 80) {
-      return 'Role name cannot exceed 80 characters.';
-    }
-    if (!/[a-zA-Z]/.test(trimmed)) {
-      return 'Role name must contain alphabetic letters (e.g. Flutter Developer, Data Analyst).';
-    }
-    if (/[<>{}]/g.test(trimmed)) {
-      return 'Special characters like < > { } are not allowed.';
-    }
-    return '';
+    const res = validateInterviewRole(value);
+    return res.valid ? '' : res.error;
   };
 
   const validateCandidateAnswer = (text) => {
@@ -188,7 +174,7 @@ function MockInterview() {
       setQuestions(data.questions || []);
       setSessionStarted(true);
     } catch (err) {
-      alert('Failed to generate interview questions: ' + err.message);
+      setRoleError(err.message || 'Failed to generate interview questions.');
     } finally {
       setLoadingQuestions(false);
     }
@@ -403,7 +389,7 @@ function MockInterview() {
                     </div>
                   ) : (
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.35rem', display: 'block' }}>
-                      💡 Type whatever role or technology you are preparing for. AI will generate custom questions for it!
+                      💡 Enter a valid job role, technical skill, or study subject (e.g. Flutter Developer, DBMS, Data Analyst).
                     </span>
                   )}
                 </div>
@@ -430,6 +416,11 @@ function MockInterview() {
                   </optgroup>
                   <option value="__custom__">✍️ + Type custom role or topic manually...</option>
                 </select>
+              )}
+              {!isCustomRole && roleError && (
+                <div style={{ color: '#ef4444', fontSize: '0.8rem', marginTop: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 500 }}>
+                  <AlertTriangle size={14} /> {roleError}
+                </div>
               )}
             </div>
 
