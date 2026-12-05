@@ -22,8 +22,48 @@ import {
   MapPin, 
   Globe, 
   ExternalLink,
-  ChevronRight
+  ChevronRight,
+  Plus,
+  Trash2,
+  Save
 } from 'lucide-react';
+
+const SKILL_CATEGORIES = [
+  { key: 'coreTools', label: 'Core Tools & Software:', placeholder: 'Add tool (e.g. Figma)' },
+  { key: 'domainExpertise', label: 'Domain Expertise:', placeholder: 'Add skill (e.g. UI Systems)' },
+  { key: 'softSkills', label: 'Professional Strengths:', placeholder: 'Add strength (e.g. Leadership)' }
+];
+
+function parseSkillsInput(value) {
+  if (Array.isArray(value)) return value.map(s => String(s).trim()).filter(Boolean);
+  if (typeof value === 'string') return value.split(',').map(s => s.trim()).filter(Boolean);
+  return [];
+}
+
+function normalizeResumeShape(resume) {
+  if (!resume) return null;
+  return {
+    fullName: resume.fullName || '',
+    targetRole: resume.targetRole || '',
+    summary: resume.summary || '',
+    contact: {
+      email: resume.contact?.email || '',
+      phone: resume.contact?.phone || '',
+      location: resume.contact?.location || '',
+      portfolio: resume.contact?.portfolio || '',
+      linkedin: resume.contact?.linkedin || ''
+    },
+    skills: {
+      coreTools: Array.isArray(resume.skills?.coreTools) ? resume.skills.coreTools : [],
+      domainExpertise: Array.isArray(resume.skills?.domainExpertise) ? resume.skills.domainExpertise : [],
+      softSkills: Array.isArray(resume.skills?.softSkills) ? resume.skills.softSkills : []
+    },
+    projects: Array.isArray(resume.projects) ? resume.projects : [],
+    experience: Array.isArray(resume.experience) ? resume.experience : [],
+    education: Array.isArray(resume.education) ? resume.education : [],
+    certifications: Array.isArray(resume.certifications) ? resume.certifications : []
+  };
+}
 
 function ResumeAnalyzer() {
   const { user, apiFetch } = useAuth();
@@ -57,6 +97,14 @@ function ResumeAnalyzer() {
   const [generatedResume, setGeneratedResume] = useState(null);
   const [isGeneratingResume, setIsGeneratingResume] = useState(false);
   const [isEditingResume, setIsEditingResume] = useState(false);
+  const [newSkillInputs, setNewSkillInputs] = useState({
+    coreTools: '',
+    domainExpertise: '',
+    softSkills: ''
+  });
+  const [skillsInputText, setSkillsInputText] = useState(
+    'Adobe Illustrator, Adobe Photoshop, Adobe InDesign, Typography'
+  );
   const [copiedResume, setCopiedResume] = useState(false);
   const [savedSessionMsg, setSavedSessionMsg] = useState('');
   const [resumeTheme, setResumeTheme] = useState('indigo');
@@ -121,11 +169,13 @@ function ResumeAnalyzer() {
 
       // Pre-fill builder data with detected role and missing skills
       if (data.analysis) {
+        const nextSkills = data.analysis.missingSkills || builderData.missingSkills;
         setBuilderData(prev => ({
           ...prev,
           targetJob: data.analysis.targetRoleDetected || jobDescription || 'Graphic Designer',
-          missingSkills: data.analysis.missingSkills || prev.missingSkills
+          missingSkills: nextSkills
         }));
+        setSkillsInputText(parseSkillsInput(nextSkills).join(', '));
 
         // Automatically save session to history
         apiFetch('/api/user/save-session', {
@@ -150,11 +200,13 @@ function ResumeAnalyzer() {
     setActiveMainTab('builder');
     setBuilderMode('tailor');
     if (analysis) {
+      const nextSkills = analysis.missingSkills || builderData.missingSkills;
       setBuilderData(prev => ({
         ...prev,
         targetJob: analysis.targetRoleDetected || jobDescription || prev.targetJob,
-        missingSkills: analysis.missingSkills || prev.missingSkills
+        missingSkills: nextSkills
       }));
+      setSkillsInputText(parseSkillsInput(nextSkills).join(', '));
     }
     // Automatically trigger builder if resume has not been built yet
     if (!generatedResume) {
@@ -176,11 +228,14 @@ function ResumeAnalyzer() {
     setIsGeneratingResume(true);
     setSavedSessionMsg('');
     try {
+      const resolvedSkills = overrideMissingSkills
+        ? parseSkillsInput(overrideMissingSkills)
+        : parseSkillsInput(skillsInputText);
       const payload = {
         mode: builderMode,
         resumeText: resumeText || '',
         targetJob: overrideTargetRole || builderData.targetJob || 'Graphic Designer',
-        missingSkills: overrideMissingSkills || builderData.missingSkills || [],
+        missingSkills: resolvedSkills,
         userData: {
           fullName: builderData.fullName,
           email: builderData.email,
@@ -199,7 +254,8 @@ function ResumeAnalyzer() {
       });
 
       if (res.resume) {
-        setGeneratedResume(res.resume);
+        setGeneratedResume(normalizeResumeShape(res.resume));
+        setIsEditingResume(false);
 
         // Auto save to sessions
         apiFetch('/api/user/save-session', {
@@ -219,76 +275,252 @@ function ResumeAnalyzer() {
     }
   };
 
+  const formatResumeAsText = (resume, fallbackRole) => {
+    if (!resume) return '';
+    let doc = `${(resume.fullName || 'RESUME').toUpperCase()}\n`;
+    doc += `${resume.targetRole || fallbackRole || ''}\n`;
+    doc += `Email: ${resume.contact?.email || ''} | Phone: ${resume.contact?.phone || ''} | Location: ${resume.contact?.location || ''}\n`;
+    if (resume.contact?.portfolio) doc += `Portfolio: ${resume.contact.portfolio}\n`;
+    if (resume.contact?.linkedin) doc += `LinkedIn: ${resume.contact.linkedin}\n`;
+    doc += `\n${'='.repeat(60)}\n`;
+    doc += `PROFESSIONAL SUMMARY\n${'='.repeat(60)}\n`;
+    doc += `${resume.summary || ''}\n\n`;
+
+    doc += `${'='.repeat(60)}\n`;
+    doc += `TECHNICAL & DOMAIN SKILLS\n${'='.repeat(60)}\n`;
+    if (resume.skills?.coreTools?.length) doc += `Core Tools: ${resume.skills.coreTools.join(', ')}\n`;
+    if (resume.skills?.domainExpertise?.length) doc += `Domain Competencies: ${resume.skills.domainExpertise.join(', ')}\n`;
+    if (resume.skills?.softSkills?.length) doc += `Professional Skills: ${resume.skills.softSkills.join(', ')}\n`;
+    doc += `\n`;
+
+    if (resume.projects?.length) {
+      doc += `${'='.repeat(60)}\n`;
+      doc += `FEATURED PROJECTS & CASE STUDIES\n${'='.repeat(60)}\n`;
+      resume.projects.forEach(p => {
+        doc += `${p.name || 'Project'} | ${p.tools || ''} (${p.period || ''})\n`;
+        if (p.bullets) {
+          p.bullets.forEach(b => {
+            doc += `  • ${String(b).replace(/^•\s*/, '')}\n`;
+          });
+        }
+        doc += `\n`;
+      });
+    }
+
+    if (resume.experience?.length) {
+      doc += `${'='.repeat(60)}\n`;
+      doc += `PROFESSIONAL EXPERIENCE\n${'='.repeat(60)}\n`;
+      resume.experience.forEach(exp => {
+        doc += `${exp.role || ''} - ${exp.company || ''} (${exp.period || ''}) [${exp.location || ''}]\n`;
+        if (exp.bullets) {
+          exp.bullets.forEach(b => {
+            doc += `  • ${String(b).replace(/^•\s*/, '')}\n`;
+          });
+        }
+        doc += `\n`;
+      });
+    }
+
+    if (resume.education?.length) {
+      doc += `${'='.repeat(60)}\n`;
+      doc += `EDUCATION\n${'='.repeat(60)}\n`;
+      resume.education.forEach(ed => {
+        doc += `${ed.degree || ''} - ${ed.institution || ''} (${ed.year || ''})\n`;
+      });
+      doc += `\n`;
+    }
+
+    if (resume.certifications?.length) {
+      doc += `${'='.repeat(60)}\n`;
+      doc += `CERTIFICATIONS & CREDENTIALS\n${'='.repeat(60)}\n`;
+      resume.certifications.forEach(c => {
+        doc += `  • ${c}\n`;
+      });
+    }
+
+    return doc;
+  };
+
+  // --- FULL RESUME EDITING HELPERS ---
+  const updateResume = (updater) => {
+    setGeneratedResume(prev => {
+      const base = normalizeResumeShape(prev);
+      if (!base) return prev;
+      return updater(base);
+    });
+  };
+
+  const updateContactField = (field, value) => {
+    updateResume(base => ({
+      ...base,
+      contact: { ...base.contact, [field]: value }
+    }));
+  };
+
+  const updateSkillItem = (category, idx, value) => {
+    updateResume(base => {
+      const list = [...base.skills[category]];
+      list[idx] = value;
+      return { ...base, skills: { ...base.skills, [category]: list } };
+    });
+  };
+
+  const removeSkillItem = (category, idx) => {
+    updateResume(base => ({
+      ...base,
+      skills: {
+        ...base.skills,
+        [category]: base.skills[category].filter((_, i) => i !== idx)
+      }
+    }));
+  };
+
+  const addSkillItem = (category) => {
+    const val = (newSkillInputs[category] || '').trim();
+    if (!val) return;
+    updateResume(base => ({
+      ...base,
+      skills: {
+        ...base.skills,
+        [category]: [...base.skills[category], val]
+      }
+    }));
+    setNewSkillInputs(prev => ({ ...prev, [category]: '' }));
+  };
+
+  const updateSectionItem = (section, idx, patch) => {
+    updateResume(base => ({
+      ...base,
+      [section]: base[section].map((item, i) => (i === idx ? { ...item, ...patch } : item))
+    }));
+  };
+
+  const addSectionItem = (section, template) => {
+    updateResume(base => ({
+      ...base,
+      [section]: [...base[section], template]
+    }));
+  };
+
+  const removeSectionItem = (section, idx) => {
+    updateResume(base => ({
+      ...base,
+      [section]: base[section].filter((_, i) => i !== idx)
+    }));
+  };
+
+  const updateItemBullet = (section, itemIdx, bulletIdx, value) => {
+    updateResume(base => ({
+      ...base,
+      [section]: base[section].map((item, i) => {
+        if (i !== itemIdx) return item;
+        const bullets = [...(item.bullets || [])];
+        bullets[bulletIdx] = value;
+        return { ...item, bullets };
+      })
+    }));
+  };
+
+  const addItemBullet = (section, itemIdx) => {
+    updateResume(base => ({
+      ...base,
+      [section]: base[section].map((item, i) =>
+        i === itemIdx ? { ...item, bullets: [...(item.bullets || []), ''] } : item
+      )
+    }));
+  };
+
+  const removeItemBullet = (section, itemIdx, bulletIdx) => {
+    updateResume(base => ({
+      ...base,
+      [section]: base[section].map((item, i) =>
+        i === itemIdx
+          ? { ...item, bullets: (item.bullets || []).filter((_, bIdx) => bIdx !== bulletIdx) }
+          : item
+      )
+    }));
+  };
+
+  const updateCertification = (idx, value) => {
+    updateResume(base => {
+      const certs = [...base.certifications];
+      certs[idx] = value;
+      return { ...base, certifications: certs };
+    });
+  };
+
+  const addCertification = () => {
+    updateResume(base => ({
+      ...base,
+      certifications: [...base.certifications, '']
+    }));
+  };
+
+  const removeCertification = (idx) => {
+    updateResume(base => ({
+      ...base,
+      certifications: base.certifications.filter((_, i) => i !== idx)
+    }));
+  };
+
+  const handleToggleEditMode = () => {
+    if (!generatedResume) return;
+    if (!isEditingResume) {
+      setGeneratedResume(prev => normalizeResumeShape(prev));
+      setSavedSessionMsg('');
+      setIsEditingResume(true);
+      return;
+    }
+
+    // Clean empty trailing bullets/skills/certifications when exiting edit mode
+    const cleaned = normalizeResumeShape(generatedResume);
+    if (cleaned) {
+      cleaned.skills = {
+        coreTools: cleaned.skills.coreTools.map(s => s.trim()).filter(Boolean),
+        domainExpertise: cleaned.skills.domainExpertise.map(s => s.trim()).filter(Boolean),
+        softSkills: cleaned.skills.softSkills.map(s => s.trim()).filter(Boolean)
+      };
+      cleaned.projects = cleaned.projects.map(p => ({
+        ...p,
+        bullets: (p.bullets || []).map(b => b.trim()).filter(Boolean)
+      }));
+      cleaned.experience = cleaned.experience.map(e => ({
+        ...e,
+        bullets: (e.bullets || []).map(b => b.trim()).filter(Boolean)
+      }));
+      cleaned.certifications = cleaned.certifications.map(c => c.trim()).filter(Boolean);
+      setGeneratedResume(cleaned);
+      setSavedSessionMsg('Edits applied');
+
+      apiFetch('/api/user/save-session', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'resume',
+          title: `AI Resume Edited: ${cleaned.targetRole || builderData.targetJob}`,
+          score: 95,
+          data: cleaned
+        })
+      })
+        .then(() => setSavedSessionMsg('Edits saved!'))
+        .catch(() => {});
+    }
+    setIsEditingResume(false);
+  };
+
   // Print as PDF using styled print preview
   const handlePrintPdf = () => {
+    if (isEditingResume) {
+      setIsEditingResume(false);
+      setTimeout(() => window.print(), 60);
+      return;
+    }
     window.print();
   };
 
   // Download formatted plaintext / doc file
   const handleDownloadText = () => {
     if (!generatedResume) return;
-
-    let doc = `${(generatedResume.fullName || 'RESUME').toUpperCase()}\n`;
-    doc += `${generatedResume.targetRole || builderData.targetJob}\n`;
-    doc += `Email: ${generatedResume.contact?.email || ''} | Phone: ${generatedResume.contact?.phone || ''} | Location: ${generatedResume.contact?.location || ''}\n`;
-    if (generatedResume.contact?.portfolio) doc += `Portfolio: ${generatedResume.contact?.portfolio}\n`;
-    if (generatedResume.contact?.linkedin) doc += `LinkedIn: ${generatedResume.contact?.linkedin}\n`;
-    doc += `\n${'='.repeat(60)}\n`;
-    doc += `PROFESSIONAL SUMMARY\n${'='.repeat(60)}\n`;
-    doc += `${generatedResume.summary || ''}\n\n`;
-
-    doc += `${'='.repeat(60)}\n`;
-    doc += `TECHNICAL & DOMAIN SKILLS\n${'='.repeat(60)}\n`;
-    if (generatedResume.skills?.coreTools) doc += `Core Tools: ${generatedResume.skills.coreTools.join(', ')}\n`;
-    if (generatedResume.skills?.domainExpertise) doc += `Domain Competencies: ${generatedResume.skills.domainExpertise.join(', ')}\n`;
-    if (generatedResume.skills?.softSkills) doc += `Professional Skills: ${generatedResume.skills.softSkills.join(', ')}\n`;
-    doc += `\n`;
-
-    if (generatedResume.projects && generatedResume.projects.length > 0) {
-      doc += `${'='.repeat(60)}\n`;
-      doc += `FEATURED PROJECTS & CASE STUDIES\n${'='.repeat(60)}\n`;
-      generatedResume.projects.forEach(p => {
-        doc += `${p.name} | ${p.tools || ''} (${p.period || ''})\n`;
-        if (p.bullets) {
-          p.bullets.forEach(b => {
-            doc += `  • ${b.replace(/^•\s*/, '')}\n`;
-          });
-        }
-        doc += `\n`;
-      });
-    }
-
-    if (generatedResume.experience && generatedResume.experience.length > 0) {
-      doc += `${'='.repeat(60)}\n`;
-      doc += `PROFESSIONAL EXPERIENCE\n${'='.repeat(60)}\n`;
-      generatedResume.experience.forEach(exp => {
-        doc += `${exp.role} - ${exp.company} (${exp.period || ''}) [${exp.location || ''}]\n`;
-        if (exp.bullets) {
-          exp.bullets.forEach(b => {
-            doc += `  • ${b.replace(/^•\s*/, '')}\n`;
-          });
-        }
-        doc += `\n`;
-      });
-    }
-
-    if (generatedResume.education && generatedResume.education.length > 0) {
-      doc += `${'='.repeat(60)}\n`;
-      doc += `EDUCATION\n${'='.repeat(60)}\n`;
-      generatedResume.education.forEach(ed => {
-        doc += `${ed.degree} - ${ed.institution} (${ed.year || ''})\n`;
-      });
-      doc += `\n`;
-    }
-
-    if (generatedResume.certifications && generatedResume.certifications.length > 0) {
-      doc += `${'='.repeat(60)}\n`;
-      doc += `CERTIFICATIONS & CREDENTIALS\n${'='.repeat(60)}\n`;
-      generatedResume.certifications.forEach(c => {
-        doc += `  • ${c}\n`;
-      });
-    }
-
+    const doc = formatResumeAsText(generatedResume, builderData.targetJob);
     const blob = new Blob([doc], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -301,11 +533,45 @@ function ResumeAnalyzer() {
 
   const handleCopyResumeToClipboard = () => {
     if (!generatedResume) return;
-    const text = JSON.stringify(generatedResume, null, 2);
+    const text = formatResumeAsText(generatedResume, builderData.targetJob);
     navigator.clipboard.writeText(text);
     setCopiedResume(true);
     setTimeout(() => setCopiedResume(false), 2500);
   };
+
+  const renderEditableBullets = (section, itemIdx, bullets = []) => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', marginTop: '0.35rem' }}>
+      {bullets.map((bullet, bIdx) => (
+        <div key={bIdx} className="resume-bullet-edit-row">
+          <textarea
+            rows={2}
+            value={bullet.replace(/^•\s*/, '')}
+            placeholder="Describe achievement with action verb & metric..."
+            onChange={(e) => updateItemBullet(section, itemIdx, bIdx, e.target.value)}
+            className="resume-inline-textarea"
+            style={{ fontSize: '0.82rem', padding: '0.35rem 0.5rem' }}
+          />
+          <button
+            type="button"
+            className="resume-edit-btn resume-edit-btn-danger resume-edit-only"
+            onClick={() => removeItemBullet(section, itemIdx, bIdx)}
+            title="Remove bullet"
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      ))}
+      <div>
+        <button
+          type="button"
+          className="resume-edit-btn resume-edit-only"
+          onClick={() => addItemBullet(section, itemIdx)}
+        >
+          <Plus size={12} /> Add Bullet
+        </button>
+      </div>
+    </div>
+  );
 
   return (
     <div className="module-container">
@@ -786,11 +1052,15 @@ function ResumeAnalyzer() {
                   <input
                     type="text"
                     placeholder="e.g. Adobe Illustrator, Photoshop, InDesign, Typography"
-                    value={Array.isArray(builderData.missingSkills) ? builderData.missingSkills.join(', ') : builderData.missingSkills}
-                    onChange={(e) => setBuilderData({ 
-                      ...builderData, 
-                      missingSkills: e.target.value.split(',').map(s => s.trim()).filter(Boolean) 
-                    })}
+                    value={skillsInputText}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setSkillsInputText(raw);
+                      setBuilderData(prev => ({
+                        ...prev,
+                        missingSkills: parseSkillsInput(raw)
+                      }));
+                    }}
                   />
                   <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)', marginTop: '0.25rem', display: 'block' }}>
                     Comma-separated tools. These will be highlighted in your resume skills matrix.
@@ -955,12 +1225,14 @@ function ResumeAnalyzer() {
                 <div className="resume-toolbar-actions">
                   <button
                     type="button"
-                    onClick={() => setIsEditingResume(!isEditingResume)}
+                    onClick={handleToggleEditMode}
+                    disabled={!generatedResume}
                     className="pill"
-                    style={{ background: isEditingResume ? 'rgba(99, 102, 241, 0.4)' : 'rgba(255, 255, 255, 0.08)' }}
-                    title="Toggle direct text editing"
+                    style={{ background: isEditingResume ? 'rgba(99, 102, 241, 0.45)' : 'rgba(255, 255, 255, 0.08)' }}
+                    title="Edit all sections of your resume"
                   >
-                    <Edit3 size={13} /> {isEditingResume ? 'Exit Edit' : 'Edit Text'}
+                    {isEditingResume ? <Save size={13} /> : <Edit3 size={13} />}
+                    {isEditingResume ? 'Save & Exit Edit' : 'Edit Text'}
                   </button>
 
                   <button
@@ -1002,14 +1274,30 @@ function ResumeAnalyzer() {
                     className="printable-resume"
                     style={{ '--resume-accent': currentAccent }}
                   >
+                    {isEditingResume && (
+                      <div className="resume-edit-banner resume-edit-only">
+                        <span>
+                          <strong>Edit Mode:</strong> Click any field, skill, project, experience, education, or certification to customize it.
+                        </span>
+                        <button
+                          type="button"
+                          className="resume-edit-btn"
+                          onClick={handleToggleEditMode}
+                        >
+                          <Save size={12} /> Save & Done
+                        </button>
+                      </div>
+                    )}
+
                     {/* Header */}
                     <div className="resume-header-block">
                       <h1 className="resume-candidate-name">
                         {isEditingResume ? (
                           <input
                             type="text"
-                            value={generatedResume.fullName}
-                            onChange={(e) => setGeneratedResume({ ...generatedResume, fullName: e.target.value })}
+                            value={generatedResume.fullName || ''}
+                            placeholder="Full Name"
+                            onChange={(e) => updateResume(base => ({ ...base, fullName: e.target.value }))}
                             className="resume-inline-input"
                           />
                         ) : (
@@ -1021,8 +1309,9 @@ function ResumeAnalyzer() {
                         {isEditingResume ? (
                           <input
                             type="text"
-                            value={generatedResume.targetRole}
-                            onChange={(e) => setGeneratedResume({ ...generatedResume, targetRole: e.target.value })}
+                            value={generatedResume.targetRole || ''}
+                            placeholder="Target Role"
+                            onChange={(e) => updateResume(base => ({ ...base, targetRole: e.target.value }))}
                             className="resume-inline-input"
                           />
                         ) : (
@@ -1030,25 +1319,56 @@ function ResumeAnalyzer() {
                         )}
                       </div>
 
-                      <div className="resume-contact-row">
-                        {generatedResume.contact?.email && (
-                          <span><Mail size={12} /> {generatedResume.contact.email}</span>
-                        )}
-                        {generatedResume.contact?.phone && (
-                          <span><Phone size={12} /> {generatedResume.contact.phone}</span>
-                        )}
-                        {generatedResume.contact?.location && (
-                          <span><MapPin size={12} /> {generatedResume.contact.location}</span>
-                        )}
-                        {generatedResume.contact?.portfolio && (
-                          <span>
-                            <Globe size={12} /> 
-                            <a href={generatedResume.contact.portfolio.startsWith('http') ? generatedResume.contact.portfolio : `https://${generatedResume.contact.portfolio}`} target="_blank" rel="noreferrer">
-                              {generatedResume.contact.portfolio.replace(/^https?:\/\//, '')}
-                            </a>
-                          </span>
-                        )}
-                      </div>
+                      {isEditingResume ? (
+                        <div className="resume-contact-edit-grid resume-edit-only">
+                          {[
+                            { key: 'email', label: 'Email', placeholder: 'email@example.com' },
+                            { key: 'phone', label: 'Phone', placeholder: '+1 (555) 000-0000' },
+                            { key: 'location', label: 'Location', placeholder: 'City, State' },
+                            { key: 'portfolio', label: 'Portfolio URL', placeholder: 'https://portfolio.com' },
+                            { key: 'linkedin', label: 'LinkedIn URL', placeholder: 'https://linkedin.com/in/...' }
+                          ].map(field => (
+                            <div key={field.key} className="resume-contact-edit-field">
+                              <label>{field.label}</label>
+                              <input
+                                type="text"
+                                value={generatedResume.contact?.[field.key] || ''}
+                                placeholder={field.placeholder}
+                                onChange={(e) => updateContactField(field.key, e.target.value)}
+                                className="resume-inline-input resume-inline-input-sm"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="resume-contact-row">
+                          {generatedResume.contact?.email && (
+                            <span><Mail size={12} /> {generatedResume.contact.email}</span>
+                          )}
+                          {generatedResume.contact?.phone && (
+                            <span><Phone size={12} /> {generatedResume.contact.phone}</span>
+                          )}
+                          {generatedResume.contact?.location && (
+                            <span><MapPin size={12} /> {generatedResume.contact.location}</span>
+                          )}
+                          {generatedResume.contact?.portfolio && (
+                            <span>
+                              <Globe size={12} /> 
+                              <a href={generatedResume.contact.portfolio.startsWith('http') ? generatedResume.contact.portfolio : `https://${generatedResume.contact.portfolio}`} target="_blank" rel="noreferrer">
+                                {generatedResume.contact.portfolio.replace(/^https?:\/\//, '')}
+                              </a>
+                            </span>
+                          )}
+                          {generatedResume.contact?.linkedin && (
+                            <span>
+                              <ExternalLink size={12} />
+                              <a href={generatedResume.contact.linkedin.startsWith('http') ? generatedResume.contact.linkedin : `https://${generatedResume.contact.linkedin}`} target="_blank" rel="noreferrer">
+                                {generatedResume.contact.linkedin.replace(/^https?:\/\//, '')}
+                              </a>
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* 1. Professional Summary */}
@@ -1058,8 +1378,9 @@ function ResumeAnalyzer() {
                       {isEditingResume ? (
                         <textarea
                           rows={3}
-                          value={generatedResume.summary}
-                          onChange={(e) => setGeneratedResume({ ...generatedResume, summary: e.target.value })}
+                          value={generatedResume.summary || ''}
+                          placeholder="Write a concise professional summary..."
+                          onChange={(e) => updateResume(base => ({ ...base, summary: e.target.value }))}
                           className="resume-inline-textarea"
                         />
                       ) : (
@@ -1072,124 +1393,371 @@ function ResumeAnalyzer() {
                       <h3 className="resume-section-title">TECHNICAL & CORE COMPETENCIES</h3>
                       <div className="resume-divider"></div>
                       <div className="resume-skills-grid">
-                        {generatedResume.skills?.coreTools && (
-                          <div className="resume-skill-row">
-                            <span className="resume-skill-heading">Core Tools & Software:</span>
-                            <div className="resume-skill-tags">
-                              {generatedResume.skills.coreTools.map((tool, idx) => (
-                                <span key={idx} className="resume-skill-tag">{tool}</span>
-                              ))}
+                        {SKILL_CATEGORIES.map(({ key, label, placeholder }) => {
+                          const list = generatedResume.skills?.[key] || [];
+                          if (!isEditingResume && list.length === 0) return null;
+                          return (
+                            <div key={key} className="resume-skill-row">
+                              <span className="resume-skill-heading">{label}</span>
+                              {isEditingResume ? (
+                                <div className="resume-skill-tags">
+                                  {list.map((skill, idx) => (
+                                    <span key={idx} className="resume-skill-edit-chip">
+                                      <input
+                                        type="text"
+                                        value={skill}
+                                        size={Math.max(8, Math.min(26, (skill || '').length + 1))}
+                                        onChange={(e) => updateSkillItem(key, idx, e.target.value)}
+                                      />
+                                      <button
+                                        type="button"
+                                        className="resume-edit-btn resume-edit-btn-danger resume-edit-only"
+                                        style={{ padding: '0.05rem 0.25rem', border: 'none' }}
+                                        onClick={() => removeSkillItem(key, idx)}
+                                        title="Remove skill"
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ))}
+                                  <span className="resume-skill-add-wrap resume-edit-only">
+                                    <input
+                                      type="text"
+                                      placeholder={placeholder}
+                                      value={newSkillInputs[key] || ''}
+                                      onChange={(e) => setNewSkillInputs(prev => ({ ...prev, [key]: e.target.value }))}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          e.preventDefault();
+                                          addSkillItem(key);
+                                        }
+                                      }}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="resume-edit-btn"
+                                      onClick={() => addSkillItem(key)}
+                                    >
+                                      <Plus size={12} /> Add
+                                    </button>
+                                  </span>
+                                </div>
+                              ) : (
+                                <div className="resume-skill-tags">
+                                  {list.map((skill, idx) => (
+                                    <span key={idx} className="resume-skill-tag">{skill}</span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        )}
-                        {generatedResume.skills?.domainExpertise && (
-                          <div className="resume-skill-row">
-                            <span className="resume-skill-heading">Domain Expertise:</span>
-                            <div className="resume-skill-tags">
-                              {generatedResume.skills.domainExpertise.map((skill, idx) => (
-                                <span key={idx} className="resume-skill-tag">{skill}</span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                        {generatedResume.skills?.softSkills && (
-                          <div className="resume-skill-row">
-                            <span className="resume-skill-heading">Professional Strengths:</span>
-                            <div className="resume-skill-tags">
-                              {generatedResume.skills.softSkills.map((soft, idx) => (
-                                <span key={idx} className="resume-skill-tag">{soft}</span>
-                              ))}
-                            </div>
-                          </div>
-                        )}
+                          );
+                        })}
                       </div>
                     </div>
 
                     {/* 3. Featured Projects with Quantified Metrics */}
-                    {generatedResume.projects && generatedResume.projects.length > 0 && (
+                    {((generatedResume.projects && generatedResume.projects.length > 0) || isEditingResume) && (
                       <div className="resume-section-block">
-                        <h3 className="resume-section-title">FEATURED PROJECTS & CASE STUDIES</h3>
+                        <div className="resume-section-header-edit">
+                          <h3 className="resume-section-title">FEATURED PROJECTS & CASE STUDIES</h3>
+                          {isEditingResume && (
+                            <button
+                              type="button"
+                              className="resume-edit-btn resume-edit-only"
+                              onClick={() =>
+                                addSectionItem('projects', {
+                                  name: 'New Project Title',
+                                  tools: '',
+                                  period: '2026',
+                                  bullets: ['Describe your impact and measurable result']
+                                })
+                              }
+                            >
+                              <Plus size={12} /> Add Project
+                            </button>
+                          )}
+                        </div>
                         <div className="resume-divider"></div>
                         <div className="resume-items-list">
-                          {generatedResume.projects.map((proj, idx) => (
-                            <div key={idx} className="resume-item">
-                              <div className="resume-item-header">
-                                <span className="resume-item-name">{proj.name}</span>
-                                <span className="resume-item-period">{proj.period || '2025'}</span>
-                              </div>
-                              {proj.tools && (
-                                <div className="resume-item-sub">
-                                  <em>Technologies & Tools:</em> {proj.tools}
+                          {(generatedResume.projects || []).map((proj, idx) =>
+                            isEditingResume ? (
+                              <div key={idx} className="resume-item resume-edit-card">
+                                <div className="resume-edit-row">
+                                  <input
+                                    type="text"
+                                    value={proj.name || ''}
+                                    placeholder="Project Name"
+                                    onChange={(e) => updateSectionItem('projects', idx, { name: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                    style={{ flex: 2, fontWeight: 700 }}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={proj.period || ''}
+                                    placeholder="Period (e.g. 2025)"
+                                    onChange={(e) => updateSectionItem('projects', idx, { period: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="resume-edit-btn resume-edit-btn-danger resume-edit-only"
+                                    onClick={() => removeSectionItem('projects', idx)}
+                                    title="Delete project"
+                                  >
+                                    <Trash2 size={12} /> Delete
+                                  </button>
                                 </div>
-                              )}
-                              {proj.bullets && (
-                                <ul className="resume-bullets">
-                                  {proj.bullets.map((b, bIdx) => (
-                                    <li key={bIdx}>{b.replace(/^•\s*/, '')}</li>
-                                  ))}
-                                </ul>
-                              )}
-                            </div>
-                          ))}
+                                <input
+                                  type="text"
+                                  value={proj.tools || ''}
+                                  placeholder="Technologies & Tools used"
+                                  onChange={(e) => updateSectionItem('projects', idx, { tools: e.target.value })}
+                                  className="resume-inline-input resume-inline-input-sm"
+                                />
+                                {renderEditableBullets('projects', idx, proj.bullets || [])}
+                              </div>
+                            ) : (
+                              <div key={idx} className="resume-item">
+                                <div className="resume-item-header">
+                                  <span className="resume-item-name">{proj.name}</span>
+                                  <span className="resume-item-period">{proj.period || '2025'}</span>
+                                </div>
+                                {proj.tools && (
+                                  <div className="resume-item-sub">
+                                    <em>Technologies & Tools:</em> {proj.tools}
+                                  </div>
+                                )}
+                                {proj.bullets && (
+                                  <ul className="resume-bullets">
+                                    {proj.bullets.map((b, bIdx) => (
+                                      <li key={bIdx}>{b.replace(/^•\s*/, '')}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            )
+                          )}
                         </div>
                       </div>
                     )}
 
                     {/* 4. Professional Experience */}
-                    {generatedResume.experience && generatedResume.experience.length > 0 && (
+                    {((generatedResume.experience && generatedResume.experience.length > 0) || isEditingResume) && (
                       <div className="resume-section-block">
-                        <h3 className="resume-section-title">PROFESSIONAL EXPERIENCE</h3>
+                        <div className="resume-section-header-edit">
+                          <h3 className="resume-section-title">PROFESSIONAL EXPERIENCE</h3>
+                          {isEditingResume && (
+                            <button
+                              type="button"
+                              className="resume-edit-btn resume-edit-only"
+                              onClick={() =>
+                                addSectionItem('experience', {
+                                  role: 'Role Title',
+                                  company: 'Company Name',
+                                  location: 'Remote',
+                                  period: '2025 - Present',
+                                  bullets: ['Describe key responsibility and quantified outcome']
+                                })
+                              }
+                            >
+                              <Plus size={12} /> Add Experience
+                            </button>
+                          )}
+                        </div>
                         <div className="resume-divider"></div>
                         <div className="resume-items-list">
-                          {generatedResume.experience.map((exp, idx) => (
-                            <div key={idx} className="resume-item">
-                              <div className="resume-item-header">
-                                <span className="resume-item-name">{exp.role} — {exp.company}</span>
-                                <span className="resume-item-period">{exp.period}</span>
+                          {(generatedResume.experience || []).map((exp, idx) =>
+                            isEditingResume ? (
+                              <div key={idx} className="resume-item resume-edit-card">
+                                <div className="resume-edit-row-2col">
+                                  <input
+                                    type="text"
+                                    value={exp.role || ''}
+                                    placeholder="Job Role / Title"
+                                    onChange={(e) => updateSectionItem('experience', idx, { role: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                    style={{ fontWeight: 700 }}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={exp.company || ''}
+                                    placeholder="Company / Organization"
+                                    onChange={(e) => updateSectionItem('experience', idx, { company: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                  />
+                                </div>
+                                <div className="resume-edit-row">
+                                  <input
+                                    type="text"
+                                    value={exp.period || ''}
+                                    placeholder="Period (e.g. 2023 - Present)"
+                                    onChange={(e) => updateSectionItem('experience', idx, { period: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                    style={{ flex: 1 }}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={exp.location || ''}
+                                    placeholder="Location (e.g. Remote)"
+                                    onChange={(e) => updateSectionItem('experience', idx, { location: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="resume-edit-btn resume-edit-btn-danger resume-edit-only"
+                                    onClick={() => removeSectionItem('experience', idx)}
+                                    title="Delete experience"
+                                  >
+                                    <Trash2 size={12} /> Delete
+                                  </button>
+                                </div>
+                                {renderEditableBullets('experience', idx, exp.bullets || [])}
                               </div>
-                              {exp.location && (
-                                <div className="resume-item-sub">{exp.location}</div>
-                              )}
-                              {exp.bullets && (
-                                <ul className="resume-bullets">
-                                  {exp.bullets.map((b, bIdx) => (
-                                    <li key={bIdx}>{b.replace(/^•\s*/, '')}</li>
-                                  ))}
-                                </ul>
-                              )}
-                            </div>
-                          ))}
+                            ) : (
+                              <div key={idx} className="resume-item">
+                                <div className="resume-item-header">
+                                  <span className="resume-item-name">{exp.role} — {exp.company}</span>
+                                  <span className="resume-item-period">{exp.period}</span>
+                                </div>
+                                {exp.location && (
+                                  <div className="resume-item-sub">{exp.location}</div>
+                                )}
+                                {exp.bullets && (
+                                  <ul className="resume-bullets">
+                                    {exp.bullets.map((b, bIdx) => (
+                                      <li key={bIdx}>{b.replace(/^•\s*/, '')}</li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            )
+                          )}
                         </div>
                       </div>
                     )}
 
                     {/* 5. Education */}
-                    {generatedResume.education && generatedResume.education.length > 0 && (
+                    {((generatedResume.education && generatedResume.education.length > 0) || isEditingResume) && (
                       <div className="resume-section-block">
-                        <h3 className="resume-section-title">EDUCATION</h3>
+                        <div className="resume-section-header-edit">
+                          <h3 className="resume-section-title">EDUCATION</h3>
+                          {isEditingResume && (
+                            <button
+                              type="button"
+                              className="resume-edit-btn resume-edit-only"
+                              onClick={() =>
+                                addSectionItem('education', {
+                                  degree: 'Degree / Program',
+                                  institution: 'University / College',
+                                  year: '2022 - 2026'
+                                })
+                              }
+                            >
+                              <Plus size={12} /> Add Education
+                            </button>
+                          )}
+                        </div>
                         <div className="resume-divider"></div>
-                        {generatedResume.education.map((ed, idx) => (
-                          <div key={idx} className="resume-item" style={{ marginBottom: '0.4rem' }}>
-                            <div className="resume-item-header">
-                              <span className="resume-item-name">{ed.degree}</span>
-                              <span className="resume-item-period">{ed.year}</span>
-                            </div>
-                            <div className="resume-item-sub">{ed.institution}</div>
-                          </div>
-                        ))}
+                        <div className="resume-items-list" style={{ gap: '0.6rem' }}>
+                          {(generatedResume.education || []).map((ed, idx) =>
+                            isEditingResume ? (
+                              <div key={idx} className="resume-item resume-edit-card">
+                                <div className="resume-edit-row">
+                                  <input
+                                    type="text"
+                                    value={ed.degree || ''}
+                                    placeholder="Degree (e.g. B.Tech in Computer Science)"
+                                    onChange={(e) => updateSectionItem('education', idx, { degree: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                    style={{ flex: 2, fontWeight: 700 }}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={ed.year || ''}
+                                    placeholder="Year (e.g. 2020 - 2024)"
+                                    onChange={(e) => updateSectionItem('education', idx, { year: e.target.value })}
+                                    className="resume-inline-input resume-inline-input-sm"
+                                    style={{ flex: 1 }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="resume-edit-btn resume-edit-btn-danger resume-edit-only"
+                                    onClick={() => removeSectionItem('education', idx)}
+                                    title="Delete education"
+                                  >
+                                    <Trash2 size={12} />
+                                  </button>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={ed.institution || ''}
+                                  placeholder="Institution / University Name"
+                                  onChange={(e) => updateSectionItem('education', idx, { institution: e.target.value })}
+                                  className="resume-inline-input resume-inline-input-sm"
+                                />
+                              </div>
+                            ) : (
+                              <div key={idx} className="resume-item" style={{ marginBottom: '0.4rem' }}>
+                                <div className="resume-item-header">
+                                  <span className="resume-item-name">{ed.degree}</span>
+                                  <span className="resume-item-period">{ed.year}</span>
+                                </div>
+                                <div className="resume-item-sub">{ed.institution}</div>
+                              </div>
+                            )
+                          )}
+                        </div>
                       </div>
                     )}
 
                     {/* 6. Certifications */}
-                    {generatedResume.certifications && generatedResume.certifications.length > 0 && (
+                    {((generatedResume.certifications && generatedResume.certifications.length > 0) || isEditingResume) && (
                       <div className="resume-section-block">
-                        <h3 className="resume-section-title">CERTIFICATIONS & CREDENTIALS</h3>
+                        <div className="resume-section-header-edit">
+                          <h3 className="resume-section-title">CERTIFICATIONS & CREDENTIALS</h3>
+                          {isEditingResume && (
+                            <button
+                              type="button"
+                              className="resume-edit-btn resume-edit-only"
+                              onClick={addCertification}
+                            >
+                              <Plus size={12} /> Add Certification
+                            </button>
+                          )}
+                        </div>
                         <div className="resume-divider"></div>
-                        <ul className="resume-bullets">
-                          {generatedResume.certifications.map((c, idx) => (
-                            <li key={idx}>{c}</li>
-                          ))}
-                        </ul>
+                        {isEditingResume ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                            {(generatedResume.certifications || []).map((cert, idx) => (
+                              <div key={idx} className="resume-edit-row">
+                                <input
+                                  type="text"
+                                  value={cert}
+                                  placeholder="Certification name & issuer"
+                                  onChange={(e) => updateCertification(idx, e.target.value)}
+                                  className="resume-inline-input resume-inline-input-sm"
+                                  style={{ flex: 1 }}
+                                />
+                                <button
+                                  type="button"
+                                  className="resume-edit-btn resume-edit-btn-danger resume-edit-only"
+                                  onClick={() => removeCertification(idx)}
+                                  title="Delete certification"
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <ul className="resume-bullets">
+                            {generatedResume.certifications.map((c, idx) => (
+                              <li key={idx}>{c}</li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     )}
                   </div>
